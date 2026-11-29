@@ -9,6 +9,7 @@ export const RATING_ASPECTS = [
   { key: 'sound', label: '사운드' },
   { key: 'performance', label: '최적화·안정성' },
   { key: 'value', label: '가격 대비 가치' },
+  { key: 'service', label: '운영·서비스' },
 ] as const
 
 /** 성향형: 등급 없이 분포만 보여 준다 */

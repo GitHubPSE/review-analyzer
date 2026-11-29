@@ -39,6 +39,14 @@ class AspectResponseParserTest {
 	}
 
 	@Test
+	void 운영_서비스_항목도_평가형_값으로_바꾼다() {
+		String body = chatResponse("{\"results\":[{\"i\":1,\"service\":\"n\",\"performance\":\"n\"}]}");
+
+		assertThat(parser.parse(body, 1).aspects())
+				.containsExactly(Map.of("service", "negative", "performance", "negative"));
+	}
+
+	@Test
 	void 출력_길이_상한에_걸려_잘린_응답은_실패다() {
 		assertThatThrownBy(() -> parser.parse(read("chat_response_length.json"), 2))
 				.isInstanceOf(AnalysisResponseException.class).hasMessageContaining("num_predict");
