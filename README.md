@@ -52,8 +52,8 @@ cp .env.prod.example .env.prod          # DB_PASSWORD를 바꾼다
 docker compose -f compose.prod.yaml --env-file .env.prod up -d --build
 curl localhost:8080/actuator/health
 
-# 수집을 바로 한 번 돌려 보기 (기본은 매일 01:00)
-docker compose -f compose.prod.yaml --env-file .env.prod run --rm -e STEAM_COLLECT_CRON="0 * * * * *" app
+# 수집을 바로 한 번 돌려 보기 (기본은 매일 01:00). [collect] 완료 로그가 보이면 Ctrl+C
+docker compose -f compose.prod.yaml --env-file .env.prod run --rm -e STEAM_COLLECT_RUN_ON_STARTUP=true app
 ```
 
 LLM 분석은 기본으로 꺼져 있습니다(`ANALYSIS_ENABLED=false`). 켜려면 호스트에 Ollama와 모델이 있어야 합니다.
