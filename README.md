@@ -13,7 +13,7 @@ Steam 리뷰를 항목별로 분석해 한국 게이머가 **"이 게임 나한�
 ```
 review-analyzer/
 ├── src/                 # 백엔드: Java 21, Spring Boot 4.1, JPA, Flyway, PostgreSQL
-│   └── main/java/.../game/
+│   └── main/java/.../reviewanalyzer/
 │       ├── collect/     # Steam 수집 배치
 │       ├── analysis/    # LLM 항목 분석 배치 (Ollama)
 │       ├── catalog/     # 게임·가격 조회 API
