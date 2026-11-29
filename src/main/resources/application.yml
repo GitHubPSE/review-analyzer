@@ -62,7 +62,7 @@ analysis:
   enabled: false                 # 운영은 ANALYSIS_ENABLED 로 켠다(application-prod.yml)
   base-url: http://localhost:11434
   model: qwen3.5:27b
-  prompt-version: aspect-v2      # src/main/resources/prompts/aspect-v2.txt. 프롬프트를 바꾸면 새 파일과 새 버전
+  prompt-version: aspect-v3      # src/main/resources/prompts/aspect-v3.txt. 프롬프트를 바꾸면 새 파일과 새 버전
   connect-timeout: 5s
   request-timeout: 5m            # 묶음 1회 응답 제한. 창이 끝나도 진행 중인 요청은 이 시간 안에 끝난다
   num-ctx: 16384                 # 요청마다 바뀌면 모델을 다시 올리므로 고정

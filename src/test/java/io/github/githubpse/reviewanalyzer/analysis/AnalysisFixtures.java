@@ -29,7 +29,7 @@ public final class AnalysisFixtures {
 
 	public static AnalysisProperties properties(int batchSize, int batchMaxChars, int reviewMaxChars,
 			List<Window> windows, LocalTime backupTime) {
-		return new AnalysisProperties(true, "http://ollama.example", "qwen3.5:27b", "aspect-v2",
+		return new AnalysisProperties(true, "http://ollama.example", "qwen3.5:27b", "aspect-v3",
 				Duration.ofSeconds(1), Duration.ofMinutes(5), 16384, "30m", batchSize, batchMaxChars, reviewMaxChars,
 				windows, backupTime, Duration.ofMinutes(30), null);
 	}

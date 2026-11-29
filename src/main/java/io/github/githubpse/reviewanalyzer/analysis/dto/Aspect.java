@@ -19,6 +19,7 @@ public enum Aspect {
 	SOUND("sound", Kind.RATING),
 	PERFORMANCE("performance", Kind.RATING),
 	VALUE("value", Kind.RATING),
+	SERVICE("service", Kind.RATING),
 	DIFFICULTY("difficulty", Kind.DIFFICULTY),
 	LENGTH("length", Kind.LENGTH);
 
