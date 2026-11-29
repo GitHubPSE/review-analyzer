@@ -16,7 +16,8 @@ class AspectPromptTest {
 	void 프롬프트_버전에_맞는_지시문_파일을_읽는다() {
 		AspectPrompt full = new AspectPrompt(properties(20, 10000, 3000));
 
-		assertThat(full.systemPrompt()).contains("gameplay", "difficulty: e = easy", "length: s = short");
+		assertThat(full.systemPrompt()).contains("gameplay", "difficulty: e = easy", "length: s = short",
+				"What does not count:", "server and connection problems");
 	}
 
 	@Test

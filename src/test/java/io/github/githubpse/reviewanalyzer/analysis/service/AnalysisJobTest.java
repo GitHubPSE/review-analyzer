@@ -112,7 +112,7 @@ class AnalysisJobTest {
 				JOIN review_aspect s ON s.analysis_id = a.id
 				WHERE r.content = 'A-votes-50'
 				""")).containsExactly(Map.of("content", "A-votes-50", "status", "SUCCESS", "model_name", "qwen3.5:27b",
-				"prompt_version", "aspect-v1", "aspect", "story", "value", "positive"));
+				"prompt_version", "aspect-v2", "aspect", "story", "value", "positive"));
 	}
 
 	@Test
@@ -131,8 +131,8 @@ class AnalysisJobTest {
 	void 프롬프트_버전이_바뀌면_다시_분석_대상이다() {
 		analysisJob.run("첫 실행", LATER, Integer.MAX_VALUE);
 
-		assertThat(analysisRepository.countPending("aspect-v1")).isZero();
-		assertThat(analysisRepository.countPending("aspect-v2")).isEqualTo(4);
+		assertThat(analysisRepository.countPending("aspect-v2")).isZero();
+		assertThat(analysisRepository.countPending("aspect-v3")).isEqualTo(4);
 	}
 
 	@Test
