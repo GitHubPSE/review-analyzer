@@ -1,0 +1,62 @@
+package io.github.githubpse.reviewanalyzer.analysis.prompt;
+
+import static io.github.githubpse.reviewanalyzer.analysis.AnalysisFixtures.properties;
+import static io.github.githubpse.reviewanalyzer.analysis.AnalysisFixtures.review;
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.util.List;
+import org.junit.jupiter.api.Test;
+import tools.jackson.databind.JsonNode;
+
+class AspectPromptTest {
+
+	AspectPrompt prompt = new AspectPrompt(properties(20, 10000, 10));
+
+	@Test
+	void 프롬프트_버전에_맞는_지시문_파일을_읽는다() {
+		AspectPrompt full = new AspectPrompt(properties(20, 10000, 3000));
+
+		assertThat(full.systemPrompt()).contains("gameplay", "difficulty: e = easy", "length: s = short");
+	}
+
+	@Test
+	void 리뷰에_1부터_번호를_붙여_이어_쓴다() {
+		AspectPrompt full = new AspectPrompt(properties(20, 10000, 3000));
+
+		String message = full.userMessage(List.of(review(10, "좋아요"), review(11, "Great game")));
+
+		assertThat(message).isEqualTo("Review 1:\n좋아요\n\nReview 2:\nGreat game");
+	}
+
+	@Test
+	void BBCode를_지우고_공백을_줄인다() {
+		AspectPrompt full = new AspectPrompt(properties(20, 10000, 3000));
+
+		assertThat(full.clean("[h1]총평[/h1]\n\n\n[b]스토리[/b]  최고   [10/10]\r\n[list][*]음악[/list]"))
+				.isEqualTo("총평\n스토리 최고 [10/10]\n음악");
+	}
+
+	@Test
+	void 긴_리뷰는_앞부분만_보내고_이모지를_반으로_자르지_않는다() {
+		assertThat(prompt.clean("가나다라마바사아자차카타파하")).isEqualTo("가나다라마바사아자차");
+		assertThat(prompt.clean("😀😀😀😀😀😀😀😀😀😀😀")).isEqualTo("😀".repeat(10));
+		assertThat(prompt.cleanedLength(review(1, "😀😀😀"))).isEqualTo(3);
+	}
+
+	@Test
+	void 스키마는_결과_수를_묶음_크기로_고정하고_항목별_한_글자_값만_허용한다() {
+		JsonNode schema = prompt.schema(3);
+		JsonNode results = schema.path("properties").path("results");
+		JsonNode item = results.path("items");
+
+		assertThat(results.path("minItems").asInt()).isEqualTo(3);
+		assertThat(results.path("maxItems").asInt()).isEqualTo(3);
+		assertThat(item.path("properties").path("i").path("maximum").asInt()).isEqualTo(3);
+		assertThat(item.path("required").toString()).isEqualTo("[\"i\"]");
+		assertThat(item.path("additionalProperties").asBoolean()).isFalse();
+		assertThat(item.path("properties").path("story").path("enum").toString()).isEqualTo("[\"p\",\"n\",\"m\"]");
+		assertThat(item.path("properties").path("difficulty").path("enum").toString()).isEqualTo("[\"e\",\"n\",\"h\"]");
+		assertThat(item.path("properties").path("length").path("enum").toString()).isEqualTo("[\"s\",\"m\",\"l\"]");
+		assertThat(item.path("properties").size()).isEqualTo(9);   // i + 8개 항목
+	}
+}

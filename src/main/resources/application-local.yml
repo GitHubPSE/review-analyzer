@@ -1,0 +1,24 @@
+spring:
+  docker:
+    compose:
+      enabled: true
+      file: compose.yaml
+  jpa:
+    show-sql: true
+  flyway:
+    # 로컬은 화면 개발용 샘플 데이터만 둔다(Steam 을 부르지 않는다). 운영·테스트는 db/migration 만 읽는다
+    locations: classpath:db/migration,classpath:db/local-sample
+
+logging:
+  level:
+    org.hibernate.SQL: debug
+
+# 로컬(개발 PC)은 개발만 한다. 실제 수집과 LLM 분석은 운영 서버에서만 한다
+steam:
+  collect:
+    cron: "-"          # "-" 는 @Scheduled 비활성화 값
+
+analysis:
+  enabled: false
+  manual:
+    run-on-startup: false

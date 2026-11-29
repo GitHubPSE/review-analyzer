@@ -1,0 +1,75 @@
+HELP.md
+.gradle
+build/
+!gradle/wrapper/gradle-wrapper.jar
+!**/src/main/**/build/
+!**/src/test/**/build/
+
+### STS ###
+.apt_generated
+.classpath
+.factorypath
+.project
+.settings
+.springBeans
+.sts4-cache
+bin/
+!**/src/main/**/bin/
+!**/src/test/**/bin/
+
+### IntelliJ IDEA ###
+.idea
+*.iws
+*.iml
+*.ipr
+out/
+!**/src/main/**/out/
+!**/src/test/**/out/
+
+### NetBeans ###
+/nbproject/private/
+/nbbuild/
+/dist/
+/nbdist/
+/.nb-gradle/
+
+### VS Code ###
+.vscode/
+
+### macOS ###
+.DS_Store
+
+### Env ###
+.env
+.env.*.local
+.env.prod
+
+### DB 백업 (compose.prod.yaml) ###
+backups/
+
+### Claude Code / MCP (로컬 전용) ###
+.mcp.json
+CLAUDE.md
+CLAUDE.local.md
+web/CLAUDE.md
+.claude/
+
+### 프론트엔드 (web/) ###
+web/node_modules/
+web/dist/
+web/dist-ssr/
+web/coverage/
+web/*.local
+web/*.log
+
+### IntelliJ 실행 구성 (개인 IDE 설정) ###
+.run/
+
+### 로컬 전용 문서 (별도 비공개 저장소에서 관리) ###
+docs/
+
+### 기타 ###
+web/.env*
+!web/.env.example
+*.bundle
+*.dump

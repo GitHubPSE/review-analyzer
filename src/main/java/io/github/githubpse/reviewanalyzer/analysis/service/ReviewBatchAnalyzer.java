@@ -1,0 +1,128 @@
+package io.github.githubpse.reviewanalyzer.analysis.service;
+
+import io.github.githubpse.reviewanalyzer.analysis.client.OllamaClient;
+import io.github.githubpse.reviewanalyzer.analysis.dto.OllamaUsage;
+import io.github.githubpse.reviewanalyzer.analysis.dto.PendingReview;
+import io.github.githubpse.reviewanalyzer.analysis.exception.AnalysisResponseException;
+import io.github.githubpse.reviewanalyzer.analysis.exception.OllamaUnavailableException;
+import io.github.githubpse.reviewanalyzer.analysis.parser.AspectResponseParser;
+import io.github.githubpse.reviewanalyzer.analysis.prompt.AspectPrompt;
+import java.time.Clock;
+import java.time.Instant;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.stereotype.Component;
+
+/**
+ * 리뷰 묶음 하나를 분석해 저장한다.
+ *
+ * <ul>
+ *   <li>응답 형식이 어긋나면(AnalysisResponseException) 묶음을 반으로 나눠 다시 요청한다.
+ *       1건까지 나눠도 실패하면 그 리뷰만 FAILED 로 기록한다.</li>
+ *   <li>Ollama 에 요청할 수 없으면(OllamaUnavailableException) 기록하지 않고 그대로 던진다. 이번 분석을 멈춘다.</li>
+ *   <li>요청마다 마감 시각을 확인한다. 지났으면 남은 리뷰를 기록하지 않고 멈춘다(다음 창에서 다시 분석).</li>
+ * </ul>
+ * 요청 1회가 성공할 때마다 바로 저장하므로, 중간에 멈춰도 끝난 결과는 남는다.
+ */
+@Slf4j
+@Component
+public class ReviewBatchAnalyzer {
+
+	/** 결과 1건의 출력 토큰 상한(8개 항목을 모두 언급해도 약 50토큰) */
+	private static final int TOKENS_PER_REVIEW = 64;
+	private static final int TOKENS_OVERHEAD = 32;
+
+	private final OllamaClient ollamaClient;
+	private final AspectPrompt prompt;
+	private final AspectResponseParser parser;
+	private final AnalysisWriter writer;
+	private final Clock clock;
+
+	public ReviewBatchAnalyzer(OllamaClient ollamaClient, AspectPrompt prompt, AspectResponseParser parser,
+			AnalysisWriter writer, Clock clock) {
+		this.ollamaClient = ollamaClient;
+		this.prompt = prompt;
+		this.parser = parser;
+		this.writer = writer;
+		this.clock = clock;
+	}
+
+	/**
+	 * @param deadline 이 시각이 지나면 새 요청을 보내지 않는다
+	 * @throws OllamaUnavailableException Ollama 에 요청할 수 없음
+	 */
+	public Outcome analyze(List<? extends PendingReview> batch, Instant deadline) {
+		Outcome outcome = new Outcome();
+		analyze(batch, deadline, outcome);
+		return outcome;
+	}
+
+	private void analyze(List<? extends PendingReview> batch, Instant deadline, Outcome outcome) {
+		if (outcome.stoppedByDeadline || !clock.instant().isBefore(deadline)) {
+			outcome.stoppedByDeadline = true;
+			return;
+		}
+		try {
+			String body = ollamaClient.chat(prompt.systemPrompt(), prompt.userMessage(batch),
+					prompt.schema(batch.size()), batch.size() * TOKENS_PER_REVIEW + TOKENS_OVERHEAD);
+			outcome.requests++;
+			AspectResponseParser.Parsed parsed = parser.parse(body, batch.size());
+			outcome.usage = outcome.usage.plus(parsed.usage());
+			Map<Long, Map<String, String>> results = new LinkedHashMap<>();
+			for (int i = 0; i < batch.size(); i++) {
+				results.put(batch.get(i).getId(), parsed.aspects().get(i));
+			}
+			writer.saveSuccess(results);
+			outcome.succeeded += batch.size();
+		} catch (AnalysisResponseException e) {
+			if (batch.size() == 1) {
+				long reviewId = batch.getFirst().getId();
+				log.warn("[analysis] 리뷰 분석 실패 reviewId={} 사유={}", reviewId, e.getMessage());
+				writer.saveFailed(reviewId, e.getMessage());
+				outcome.failed++;
+				return;
+			}
+			log.info("[analysis] 묶음 {}건 응답 형식 오류, 반으로 나눠 다시 요청 사유={}", batch.size(), e.getMessage());
+			outcome.splits++;
+			int half = batch.size() / 2;
+			analyze(batch.subList(0, half), deadline, outcome);
+			analyze(batch.subList(half, batch.size()), deadline, outcome);
+		}
+	}
+
+	/** 묶음 하나의 처리 결과 */
+	public static final class Outcome {
+		int succeeded;
+		int failed;
+		int requests;
+		int splits;
+		boolean stoppedByDeadline;
+		OllamaUsage usage = OllamaUsage.ZERO;
+
+		public int succeeded() {
+			return succeeded;
+		}
+
+		public int failed() {
+			return failed;
+		}
+
+		public int requests() {
+			return requests;
+		}
+
+		public int splits() {
+			return splits;
+		}
+
+		public boolean stoppedByDeadline() {
+			return stoppedByDeadline;
+		}
+
+		public OllamaUsage usage() {
+			return usage;
+		}
+	}
+}

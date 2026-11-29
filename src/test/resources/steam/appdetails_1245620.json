@@ -1,0 +1,28 @@
+{
+  "1245620": {
+    "success": true,
+    "data": {
+      "type": "game",
+      "name": "ELDEN RING",
+      "steam_appid": 1245620,
+      "required_age": "19",
+      "is_free": false,
+      "short_description": "새로운 판타지 액션 RPG.",
+      "supported_languages": "영어<strong>*</strong>, 프랑스어, 이탈리아어, 독일어, 스페인어 - 스페인, 일본어, 한국어, 폴란드어, 포르투갈어 - 브라질, 러시아어, 중국어 간체<br><strong>*</strong>음성이 지원되는 언어",
+      "header_image": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/1245620/header.jpg",
+      "developers": ["FromSoftware, Inc."],
+      "price_overview": {
+        "currency": "KRW",
+        "initial": 6480000,
+        "final": 3240000,
+        "discount_percent": 50,
+        "initial_formatted": "₩ 64,800",
+        "final_formatted": "₩ 32,400"
+      },
+      "release_date": {
+        "coming_soon": false,
+        "date": "2022년 2월 24일"
+      }
+    }
+  }
+}

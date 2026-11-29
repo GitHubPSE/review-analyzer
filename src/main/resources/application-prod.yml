@@ -1,0 +1,27 @@
+spring:
+  docker:
+    compose:
+      enabled: false
+  datasource:
+    url: jdbc:postgresql://${DB_HOST}:${DB_PORT}/${DB_NAME}
+    username: ${DB_USER}
+    password: ${DB_PASSWORD}
+  jpa:
+    show-sql: false
+
+steam:
+  collect:
+    # TOP 게임 수. 나중에 100으로 늘릴 때 .env.prod 의 STEAM_COLLECT_TOP_GAMES 만 바꾼다
+    top-games: ${STEAM_COLLECT_TOP_GAMES:50}
+
+analysis:
+  # 시험 실행으로 결과를 확인한 뒤 .env.prod 의 ANALYSIS_ENABLED=true 로 켠다
+  enabled: ${ANALYSIS_ENABLED:false}
+  # 앱 컨테이너에서 호스트의 Ollama(127.0.0.1:11434)로 접근한다
+  base-url: ${OLLAMA_BASE_URL:http://host.docker.internal:11434}
+  backup-time: ${BACKUP_TIME:04:00}
+
+management:
+  endpoint:
+    health:
+      show-details: never

@@ -1,0 +1,16 @@
+.git
+.gradle
+build
+out
+.idea
+.run
+.vscode
+*.iml
+.env
+.env.*
+backups
+docs
+deploy
+*.md
+# 프론트엔드(node_modules 포함)는 백엔드 이미지에 필요 없다
+web

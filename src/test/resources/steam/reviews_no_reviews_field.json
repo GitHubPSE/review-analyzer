@@ -1,0 +1,15 @@
+{
+  "response": {
+    "query_summary": {
+      "num_reviews": 0,
+      "review_score": 0,
+      "review_score_desc": "No user reviews",
+      "total_positive": 0,
+      "total_negative": 0,
+      "total_reviews": 0
+    },
+    "cursor": "*",
+    "day_range_used": 365,
+    "total_matching": 0
+  }
+}

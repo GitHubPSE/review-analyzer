@@ -1,0 +1,77 @@
+package io.github.githubpse.reviewanalyzer.collect.parser;
+
+import static io.github.githubpse.reviewanalyzer.collect.parser.JsonFields.optionalBoolean;
+import static io.github.githubpse.reviewanalyzer.collect.parser.JsonFields.optionalString;
+import static io.github.githubpse.reviewanalyzer.collect.parser.JsonFields.requiredBoolean;
+import static io.github.githubpse.reviewanalyzer.collect.parser.JsonFields.requiredInt;
+import static io.github.githubpse.reviewanalyzer.collect.parser.JsonFields.requiredLong;
+import static io.github.githubpse.reviewanalyzer.collect.parser.JsonFields.requiredObject;
+import static io.github.githubpse.reviewanalyzer.collect.parser.JsonFields.requiredString;
+
+import io.github.githubpse.reviewanalyzer.collect.dto.AppDetails;
+import io.github.githubpse.reviewanalyzer.collect.dto.PriceInfo;
+import io.github.githubpse.reviewanalyzer.collect.exception.AppNotAvailableException;
+import io.github.githubpse.reviewanalyzer.collect.exception.SteamResponseException;
+import io.github.githubpse.reviewanalyzer.collect.parser.SupportedLanguagesParser.KoreanSupport;
+import java.time.LocalDate;
+import org.springframework.stereotype.Component;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+
+/**
+ * appdetails 응답 파싱. 응답 형태: { "<appId>": { "success": true, "data": { ... } } }
+ * 필수: success=true, data, data.name. 그 외 필드는 없으면 null.
+ * price_overview 는 있으면 내부 필드가 모두 있어야 한다.
+ */
+@Component
+public class AppDetailsParser {
+
+	private final JsonMapper jsonMapper;
+
+	public AppDetailsParser(JsonMapper jsonMapper) {
+		this.jsonMapper = jsonMapper;
+	}
+
+	public AppDetails parse(long appId, String json) {
+		JsonNode root = JsonFields.readTree(jsonMapper, json);
+		JsonNode app = requiredObject(root, String.valueOf(appId));
+		if (!requiredBoolean(app, "success")) {
+			throw new AppNotAvailableException(appId);
+		}
+		JsonNode data = requiredObject(app, "data");
+
+		KoreanSupport korean = SupportedLanguagesParser.parseKorean(optionalString(data, "supported_languages"));
+
+		JsonNode releaseDate = data.path("release_date");
+		String releaseDateText = optionalString(releaseDate, "date");
+		LocalDate parsedReleaseDate = ReleaseDateParser.parse(releaseDateText);
+
+		return new AppDetails(
+				optionalString(data, "type"),
+				requiredString(data, "name"),
+				optionalString(data, "short_description"),
+				optionalString(data, "header_image"),
+				korean.text(),
+				korean.voice(),
+				releaseDateText,
+				parsedReleaseDate,
+				optionalBoolean(releaseDate, "coming_soon"),
+				optionalBoolean(data, "is_free"),
+				parsePrice(data));
+	}
+
+	private PriceInfo parsePrice(JsonNode data) {
+		JsonNode price = data.path("price_overview");
+		if (price.isMissingNode() || price.isNull()) {
+			return null;
+		}
+		if (!price.isObject()) {
+			throw new SteamResponseException("price_overview 가 object 가 아님");
+		}
+		return new PriceInfo(
+				requiredString(price, "currency"),
+				requiredLong(price, "initial"),
+				requiredLong(price, "final"),
+				requiredInt(price, "discount_percent"));
+	}
+}

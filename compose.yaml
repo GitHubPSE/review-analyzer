@@ -1,0 +1,16 @@
+name: review-analyzer
+
+services:
+  postgres:
+    image: 'postgres:16.4'
+    environment:
+      - 'POSTGRES_DB=${DB_NAME}'
+      - 'POSTGRES_USER=${DB_USER}'
+      - 'POSTGRES_PASSWORD=${DB_PASSWORD}'
+    ports:
+      - '127.0.0.1::5432'   # 개발 PC 안에서만 접속. 호스트 포트는 임의로 정해진다
+    volumes:
+      - 'review-analyzer-postgres-data:/var/lib/postgresql/data'
+
+volumes:
+  review-analyzer-postgres-data:

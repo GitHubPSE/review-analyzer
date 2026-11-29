@@ -1,0 +1,30 @@
+{
+  "response": {
+    "query_summary": {
+      "num_reviews": 1,
+      "review_score": 8,
+      "review_score_desc": "Very Positive",
+      "total_positive": 778687,
+      "total_negative": 56997,
+      "total_reviews": 835684
+    },
+    "reviews": [
+      {
+        "recommendationid": "700000001",
+        "author": {
+          "steamid": "76500000000000201",
+          "playtime_forever": 600,
+          "playtime_at_review": 500
+        },
+        "language": "schinese",
+        "review": "好玩",
+        "timestamp_created": 1794665000,
+        "timestamp_updated": 1794665000,
+        "voted_up": true,
+        "votes_up": 0,
+        "weighted_vote_score": 0.5
+      }
+    ],
+    "cursor": "AoJ4all=="
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "model": "qwen3.5:27b",
+  "created_at": "2026-11-29T16:05:12.123456Z",
+  "message": {
+    "role": "assistant",
+    "content": "{\"results\":[{\"i\":1,\"story\":\"p\",\"performance\":\"n\",\"length\":\"l\"},{\"i\":2,\"gameplay\":\"p\",\"value\":\"n\",\"difficulty\":\"h\"},{\"i\":3}]}"
+  },
+  "done_reason": "stop",
+  "done": true,
+  "total_duration": 9123456789,
+  "load_duration": 12345678,
+  "prompt_eval_count": 1240,
+  "prompt_eval_duration": 4000000000,
+  "eval_count": 43,
+  "eval_duration": 5000000000
+}

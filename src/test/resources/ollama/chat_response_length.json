@@ -1,0 +1,10 @@
+{
+  "model": "qwen3.5:27b",
+  "message": { "role": "assistant", "content": "{\"results\":[{\"i\":1,\"story\":\"p\"},{\"i\":2,\"gam" },
+  "done_reason": "length",
+  "done": true,
+  "prompt_eval_count": 900,
+  "prompt_eval_duration": 3000000000,
+  "eval_count": 96,
+  "eval_duration": 11000000000
+}

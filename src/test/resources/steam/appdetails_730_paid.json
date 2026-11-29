@@ -1,0 +1,26 @@
+{
+  "730": {
+    "success": true,
+    "data": {
+      "type": "game",
+      "name": "Counter-Strike 2",
+      "steam_appid": 730,
+      "is_free": false,
+      "short_description": "20년 넘게 수백만 명의 플레이어가 즐겨 온 게임.",
+      "supported_languages": "체코어, 영어<strong>*</strong>, 일본어, 한국어, 러시아어<br><strong>*</strong>음성이 지원되는 언어",
+      "header_image": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/730/header.jpg",
+      "release_date": {
+        "coming_soon": false,
+        "date": "2012년 8월 21일"
+      },
+      "price_overview": {
+        "currency": "KRW",
+        "initial": 2150000,
+        "final": 2150000,
+        "discount_percent": 0,
+        "initial_formatted": "",
+        "final_formatted": "₩ 21,500"
+      }
+    }
+  }
+}

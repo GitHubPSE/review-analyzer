@@ -1,0 +1,61 @@
+{
+  "response": {
+    "query_summary": {
+      "num_reviews": 3,
+      "review_score": 8,
+      "review_score_desc": "Very Positive",
+      "total_positive": 0,
+      "total_negative": 0,
+      "total_reviews": 26067
+    },
+    "reviews": [
+      {
+        "recommendationid": "800000011",
+        "author": {
+          "steamid": "76500000000000111",
+          "playtime_forever": 25100,
+          "playtime_at_review": 25000
+        },
+        "language": "english",
+        "review": "A masterpiece of open world design.",
+        "timestamp_created": 1770000000,
+        "timestamp_updated": 1770000000,
+        "voted_up": true,
+        "votes_up": 2505,
+        "weighted_vote_score": 0.5
+      },
+      {
+        "recommendationid": "800000012",
+        "author": {
+          "steamid": "76500000000000112",
+          "playtime_forever": 9100,
+          "playtime_at_review": 9000
+        },
+        "language": "english",
+        "review": "Great story, but performance is rough on PC.",
+        "timestamp_created": 1769000000,
+        "timestamp_updated": 1769000000,
+        "voted_up": true,
+        "votes_up": 1800,
+        "weighted_vote_score": 0.5
+      },
+      {
+        "recommendationid": "800000013",
+        "author": {
+          "steamid": "76500000000000113",
+          "playtime_forever": 700,
+          "playtime_at_review": 600
+        },
+        "language": "english",
+        "review": "Too hard for me.",
+        "timestamp_created": 1768000000,
+        "timestamp_updated": 1768000000,
+        "voted_up": false,
+        "votes_up": 900,
+        "weighted_vote_score": 0.5
+      }
+    ],
+    "cursor": "AoJ4helpfulEn==",
+    "total_matching": 26067
+  }
+}

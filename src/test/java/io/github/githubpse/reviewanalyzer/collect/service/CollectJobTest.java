@@ -1,0 +1,628 @@
+package io.github.githubpse.reviewanalyzer.collect.service;
+
+import static io.github.githubpse.reviewanalyzer.collect.SteamFixtures.read;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+
+import io.github.githubpse.reviewanalyzer.TestcontainersConfiguration;
+import io.github.githubpse.reviewanalyzer.catalog.entity.Game;
+import io.github.githubpse.reviewanalyzer.catalog.entity.GamePriceHistory;
+import io.github.githubpse.reviewanalyzer.catalog.repository.GamePriceHistoryRepository;
+import io.github.githubpse.reviewanalyzer.catalog.repository.GameRepository;
+import io.github.githubpse.reviewanalyzer.collect.client.ReviewSort;
+import io.github.githubpse.reviewanalyzer.collect.client.SteamClient;
+import io.github.githubpse.reviewanalyzer.review.entity.Review;
+import io.github.githubpse.reviewanalyzer.review.repository.ReviewRepository;
+import java.sql.Timestamp;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
+import java.util.List;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.annotation.Import;
+import org.springframework.data.domain.Pageable;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.bean.override.convention.TestBean;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.web.client.ResourceAccessException;
+
+/**
+ * 실제 Steam 호출 없이 샘플 JSON 으로 수집 → 저장 흐름을 검증한다.
+ * 기본 차트는 [1245620 엘든 링, 730 CS2], TOP 게임 수는 2개다. 차트 순위 동작은 아래쪽 테스트에서 따로 확인한다.
+ * 상한을 작게(도움이 됨 2) 잡아 샘플 3건 중 일부가 잘리는지도 확인한다.
+ * 리뷰 품질 기준은 짧은 샘플 문장이 통과하도록 낮춰 두고, 품질 기준 테스트에서는 걸러질 리뷰를 따로 준다.
+ */
+@SpringBootTest(properties = {
+		"steam.collect.enabled=false",
+		"steam.collect.top-games=2",
+		"steam.collect.excluded-app-ids=999777",   // application.yml 의 실제 제외 목록(431960)을 테스트 값으로 바꾼다
+		"steam.request-interval=0s",
+		"steam.collect.review.helpful-count=2",
+		"steam.collect.review.quality.min-length.koreana=5",
+		"steam.collect.review.quality.min-length.english=10",
+		"steam.collect.review.helpful-interval-days=7"
+})
+@Import(TestcontainersConfiguration.class)
+class CollectJobTest {
+
+	/** UTC 15:30 = KST 다음날 00:30. collected_date 는 KST 기준이어야 한다. */
+	static final Instant NOW = Instant.parse("2026-11-14T15:30:00Z");
+	static final LocalDate KST_TODAY = LocalDate.of(2026, 11, 15);
+
+	@TestBean
+	Clock clock;
+
+	static Clock clock() {
+		return Clock.fixed(NOW, ZoneOffset.UTC);
+	}
+
+	@MockitoBean
+	SteamClient steamClient;
+
+	@Autowired
+	CollectJob collectJob;
+
+	@Autowired
+	GameRepository gameRepository;
+
+	@Autowired
+	GamePriceHistoryRepository priceHistoryRepository;
+
+	@Autowired
+	ReviewRepository reviewRepository;
+
+	@Autowired
+	JdbcTemplate jdbcTemplate;
+
+	@BeforeEach
+	void setUp() {
+		reviewRepository.deleteAllInBatch();
+		priceHistoryRepository.deleteAllInBatch();
+		gameRepository.deleteAllInBatch();
+		gameRepository.saveAll(List.of(Game.register(1245620L), Game.register(730L)));
+
+		// 기본값: 차트 [엘든 링, CS2] + 리뷰 없음 + 전체 언어 요약. 테스트마다 필요한 응답만 덮어쓴다.
+		givenChart(1245620L, 730L);
+		given(steamClient.fetchReviews(anyLong(), anyString(), any(), anyString(), anyInt()))
+				.willReturn(read("reviews_empty.json"));
+		given(steamClient.fetchReviewSummary(anyLong())).willReturn(read("review_summary_all.json"));
+	}
+
+	@Test
+	void 영어와_한국어의_도움이_됨_순을_언어별_상한까지_저장한다() {
+		givenEldenRing();
+		givenCs2();
+
+		CollectJob.Result result = collectJob.run();
+
+		assertThat(result).isEqualTo(new CollectJob.Result(2, 0, 0, 0, 0));
+		Game eldenRing = gameRepository.findBySteamAppId(1245620L).orElseThrow();
+		List<Review> reviews = reviewsOf(eldenRing);
+
+		// 한국어: 도움이 됨 샘플 3건 중 상한 2건
+		assertThat(reviews).filteredOn(r -> r.getLanguage().equals("koreana"))
+				.extracting(Review::getSteamReviewId)
+				.containsExactlyInAnyOrder("900000003", "900000011");
+		// 영어: 도움이 됨 샘플 3건 중 상한 2건
+		assertThat(reviews).filteredOn(r -> r.getLanguage().equals("english"))
+				.extracting(Review::getSteamReviewId)
+				.containsExactlyInAnyOrder("800000011", "800000012");
+		// 요약 요청에 딸려 온 리뷰(700000001)는 저장하지 않는다. 최신순은 요청하지 않는다
+		assertThat(reviews).extracting(Review::getSteamReviewId).doesNotContain("700000001", "800000013", "900000012");
+		verify(steamClient, never()).fetchReviews(anyLong(), anyString(), eq(ReviewSort.RECENT), anyString(), anyInt());
+
+		// 리뷰 요약은 전체 언어 기준
+		assertThat(eldenRing.getReviewScore()).isEqualTo(8);
+		assertThat(eldenRing.getTotalPositive()).isEqualTo(778687);
+		assertThat(eldenRing.getTotalReviews()).isEqualTo(835684);
+		assertThat(eldenRing.getLastSyncedAt()).isEqualTo(NOW);
+		assertThat(eldenRing.getHelpfulReviewsSyncedAt()).isEqualTo(NOW);
+
+		List<GamePriceHistory> prices = priceHistoryRepository.findByGameIdOrderByCollectedDateDesc(eldenRing.getId());
+		assertThat(prices).singleElement().satisfies(price -> {
+			assertThat(price.getCollectedDate()).isEqualTo(KST_TODAY);
+			assertThat(price.getFinalPrice()).isEqualTo(3240000L);
+		});
+	}
+
+	@Test
+	void 도움이_됨_순은_주기가_지나지_않았으면_리뷰는_받지_않고_요약만_갱신한다() {
+		givenEldenRing();
+		givenCs2();
+		setHelpfulSyncedAt(NOW.minus(Duration.ofDays(3)));
+
+		assertThat(collectJob.run()).isEqualTo(new CollectJob.Result(2, 0, 0, 0, 0));
+
+		verify(steamClient, never()).fetchReviews(eq(1245620L), anyString(), any(), anyString(), anyInt());
+		Game eldenRing = gameRepository.findBySteamAppId(1245620L).orElseThrow();
+		assertThat(reviewsOf(eldenRing)).isEmpty();
+		assertThat(eldenRing.getTotalReviews()).isEqualTo(835684);
+		assertThat(eldenRing.getLastSyncedAt()).isEqualTo(NOW);
+		assertThat(eldenRing.getHelpfulReviewsSyncedAt()).isEqualTo(NOW.minus(Duration.ofDays(3)));
+	}
+
+	@Test
+	void 도움이_됨_순은_주기가_지나면_다시_수집한다() {
+		givenEldenRing();
+		givenCs2();
+		setHelpfulSyncedAt(NOW.minus(Duration.ofDays(7)));
+
+		collectJob.run();
+
+		verify(steamClient).fetchReviews(eq(1245620L), eq("english"), eq(ReviewSort.HELPFUL), anyString(), anyInt());
+		verify(steamClient).fetchReviews(eq(1245620L), eq("koreana"), eq(ReviewSort.HELPFUL), anyString(), anyInt());
+		assertThat(gameRepository.findBySteamAppId(1245620L).orElseThrow().getHelpfulReviewsSyncedAt()).isEqualTo(NOW);
+	}
+
+	@Test
+	void 같은_날_다시_실행해도_가격과_리뷰가_중복_저장되지_않는다() {
+		givenEldenRing();
+		givenCs2();
+
+		assertThat(collectJob.run()).isEqualTo(new CollectJob.Result(2, 0, 0, 0, 0));
+		long reviewCount = reviewRepository.count();
+		assertThat(collectJob.run()).isEqualTo(new CollectJob.Result(2, 0, 0, 0, 0));
+
+		assertThat(priceHistoryRepository.count()).isEqualTo(2);   // 게임당 하루 1행
+		assertThat(reviewRepository.count()).isEqualTo(reviewCount).isEqualTo(4);
+	}
+
+	@Test
+	void 게임이_아닌_앱은_종류만_기록하고_정보_가격_리뷰는_저장하지_않는다() {
+		givenEldenRing();
+		given(steamClient.fetchAppDetails(730L)).willReturn(read("appdetails_730_application.json"));
+
+		CollectJob.Result result = collectJob.run();
+
+		assertThat(result).isEqualTo(new CollectJob.Result(1, 1, 0, 0, 0));
+		Game app = gameRepository.findBySteamAppId(730L).orElseThrow();
+		assertThat(app.getAppType()).isEqualTo("application");
+		assertThat(app.isNonGame()).isTrue();
+		assertThat(app.getName()).isNull();
+		assertThat(app.getLastSyncedAt()).isNull();
+		assertThat(priceHistoryRepository.findByGameIdOrderByCollectedDateDesc(app.getId())).isEmpty();
+		verify(steamClient, never()).fetchReviews(eq(730L), anyString(), any(), anyString(), anyInt());
+		verify(steamClient, never()).fetchReviewSummary(730L);
+		assertThat(gameRepository.findBySteamAppId(1245620L).orElseThrow().getAppType()).isEqualTo("game");
+	}
+
+	@Test
+	void 비게임으로_판정된_앱은_다음_실행부터_Steam을_호출하지_않는다() {
+		givenEldenRing();
+		given(steamClient.fetchAppDetails(730L)).willReturn(read("appdetails_730_application.json"));
+		collectJob.run();
+
+		CollectJob.Result second = collectJob.run();
+
+		assertThat(second).isEqualTo(new CollectJob.Result(1, 0, 0, 0, 0));
+		verify(steamClient, times(1)).fetchAppDetails(730L);
+		verify(steamClient, times(2)).fetchAppDetails(1245620L);
+	}
+
+	@Test
+	void 한_게임의_응답이_깨져도_나머지_게임은_저장된다() {
+		givenEldenRing();
+		given(steamClient.fetchAppDetails(730L)).willReturn(read("appdetails_malformed.json"));
+
+		CollectJob.Result result = collectJob.run();
+
+		assertThat(result).isEqualTo(new CollectJob.Result(1, 0, 1, 0, 0));
+		Game eldenRing = gameRepository.findBySteamAppId(1245620L).orElseThrow();
+		assertThat(eldenRing.getName()).isEqualTo("ELDEN RING");
+		assertThat(eldenRing.getKoreanTextSupported()).isTrue();
+		assertThat(eldenRing.getKoreanVoiceSupported()).isFalse();
+		assertThat(eldenRing.getReleaseDate()).isEqualTo(LocalDate.of(2022, 2, 24));
+		assertThat(reviewsOf(eldenRing)).hasSize(4);
+
+		Game cs2 = gameRepository.findBySteamAppId(730L).orElseThrow();
+		assertThat(cs2.getName()).isNull();
+		assertThat(cs2.getLastSyncedAt()).isNull();
+		verify(steamClient, never()).fetchReviews(eq(730L), anyString(), any(), anyString(), anyInt());
+	}
+
+	@Test
+	void HTTP_오류가_나도_나머지_게임은_저장된다() {
+		given(steamClient.fetchAppDetails(1245620L)).willThrow(new ResourceAccessException("Read timed out"));
+		givenCs2();
+
+		CollectJob.Result result = collectJob.run();
+
+		assertThat(result).isEqualTo(new CollectJob.Result(1, 0, 1, 0, 0));
+		Game cs2 = gameRepository.findBySteamAppId(730L).orElseThrow();
+		assertThat(cs2.getName()).isEqualTo("Counter-Strike 2");
+		assertThat(cs2.getLastSyncedAt()).isEqualTo(NOW);
+		assertThat(priceHistoryRepository.findByGameIdOrderByCollectedDateDesc(cs2.getId())).hasSize(1);
+		assertThat(gameRepository.findBySteamAppId(1245620L).orElseThrow().getLastSyncedAt()).isNull();
+	}
+
+	// ---- 무료 게임 제외 ----
+
+	@Test
+	void 무료_게임은_정보만_저장하고_리뷰를_받지_않으며_자리를_세지_않는다() {
+		givenChart(730L, 1245620L);
+		givenCs2Free();
+		givenEldenRing();
+
+		CollectJob.Result result = collectJob.run();
+
+		assertThat(result).isEqualTo(new CollectJob.Result(1, 1, 0, 0, 0));
+		Game cs2 = gameRepository.findBySteamAppId(730L).orElseThrow();
+		assertThat(cs2.getName()).isEqualTo("Counter-Strike 2");
+		assertThat(cs2.getFree()).isTrue();
+		assertThat(cs2.getChartRank()).isNull();
+		assertThat(cs2.getLastSyncedAt()).isNull();
+		assertThat(priceHistoryRepository.findByGameIdOrderByCollectedDateDesc(cs2.getId())).isEmpty();
+		verify(steamClient, never()).fetchReviews(eq(730L), anyString(), any(), anyString(), anyInt());
+		verify(steamClient, never()).fetchReviewSummary(730L);
+		assertThat(rankOf(1245620L)).isEqualTo(2);
+	}
+
+	@Test
+	void 한국_가격이_없는_게임은_출시_전이든_아니든_자리를_세지_않는다() {
+		givenChart(1422450L, 1245620L, 730L);
+		given(steamClient.fetchAppDetails(1422450L)).willReturn("""
+				{"1422450":{"success":true,"data":{"type":"game","name":"Deadlock","steam_appid":1422450,
+				"is_free":false,"release_date":{"coming_soon":true,"date":"발표 예정"}}}}
+				""");
+		givenEldenRing();
+		givenCs2();
+
+		CollectJob.Result result = collectJob.run();
+
+		assertThat(result).isEqualTo(new CollectJob.Result(2, 1, 0, 0, 0));
+		Game deadlock = gameRepository.findBySteamAppId(1422450L).orElseThrow();
+		assertThat(deadlock.getName()).isEqualTo("Deadlock");
+		assertThat(deadlock.getComingSoon()).isTrue();
+		assertThat(deadlock.getChartRank()).isNull();
+		verify(steamClient, never()).fetchReviews(eq(1422450L), anyString(), any(), anyString(), anyInt());
+		assertThat(rankOf(1245620L)).isEqualTo(2);
+		assertThat(rankOf(730L)).isEqualTo(3);
+	}
+
+	@Test
+	void 순위에_있던_게임이_무료로_바뀌면_목록에서_빠지고_순위밖_수집에서도_빠진다() {
+		givenEldenRing();
+		givenCs2();
+		collectJob.run();
+		givenCs2Free();
+
+		assertThat(collectJob.run()).isEqualTo(new CollectJob.Result(1, 1, 0, 0, 0));
+		assertThat(rankOf(730L)).isNull();
+		assertThat(gameRepository.findRanked()).extracting(Game::getSteamAppId).containsExactly(1245620L);
+
+		givenChart(1245620L);
+		assertThat(collectJob.run()).isEqualTo(new CollectJob.Result(1, 0, 0, 0, 0));
+		// 무료 게임은 받을 가격이 없으므로 차트에 없으면 요청하지 않는다
+		verify(steamClient, times(2)).fetchAppDetails(730L);
+	}
+
+	@Test
+	void 리뷰_응답이_깨지면_해당_게임은_동기화_완료로_기록되지_않는다() {
+		givenEldenRing();
+		given(steamClient.fetchReviews(eq(1245620L), eq("english"), eq(ReviewSort.HELPFUL), anyString(), anyInt()))
+				.willReturn(read("reviews_malformed.json"));
+		givenCs2();
+
+		CollectJob.Result result = collectJob.run();
+
+		assertThat(result).isEqualTo(new CollectJob.Result(1, 0, 1, 0, 0));
+		Game eldenRing = gameRepository.findBySteamAppId(1245620L).orElseThrow();
+		assertThat(eldenRing.getLastSyncedAt()).isNull();
+		assertThat(eldenRing.getHelpfulReviewsSyncedAt()).isNull();
+		assertThat(reviewRepository.count()).isZero();
+	}
+
+	// ---- 차트 순위 ----
+
+	@Test
+	void 차트_순서대로_비게임은_건너뛰고_목표_수만큼_게임을_수집하고_순위를_기록한다() {
+		givenChart(730L, 431960L, 1245620L, 570L);
+		givenCs2();
+		given(steamClient.fetchAppDetails(431960L)).willReturn(read("appdetails_431960_application.json"));
+		givenEldenRing();
+
+		CollectJob.Result result = collectJob.run();
+
+		assertThat(result).isEqualTo(new CollectJob.Result(2, 1, 0, 0, 0));
+		assertThat(rankOf(730L)).isEqualTo(1);
+		assertThat(rankOf(1245620L)).isEqualTo(3);
+		Game software = gameRepository.findBySteamAppId(431960L).orElseThrow();
+		assertThat(software.getAppType()).isEqualTo("application");
+		assertThat(software.getChartRank()).isNull();
+		Game eldenRing = gameRepository.findBySteamAppId(1245620L).orElseThrow();
+		assertThat(eldenRing.getChartPeakPlayers()).isEqualTo(3000);
+		assertThat(eldenRing.getChartRankedAt()).isEqualTo(NOW);
+		// 목표 2개를 채웠으므로 4위는 등록도, 요청도 하지 않는다
+		assertThat(gameRepository.findBySteamAppId(570L)).isEmpty();
+		verify(steamClient, never()).fetchAppDetails(570L);
+	}
+
+	@Test
+	void 수집에_실패한_게임도_자리를_차지해서_다음_순위를_끌어오지_않는다() {
+		givenChart(1245620L, 730L, 570L);
+		given(steamClient.fetchAppDetails(1245620L)).willThrow(new ResourceAccessException("Read timed out"));
+		givenCs2();
+
+		CollectJob.Result result = collectJob.run();
+
+		assertThat(result).isEqualTo(new CollectJob.Result(1, 0, 1, 0, 0));
+		assertThat(rankOf(1245620L)).isEqualTo(1);
+		assertThat(rankOf(730L)).isEqualTo(2);
+		verify(steamClient, never()).fetchAppDetails(570L);
+	}
+
+	@Test
+	void 순위_밖으로_밀려난_게임은_순위를_비우고_리뷰는_받지_않는다() {
+		givenEldenRing();
+		givenCs2();
+		collectJob.run();
+		givenChart(730L);
+
+		CollectJob.Result second = collectJob.run();
+
+		assertThat(second).isEqualTo(new CollectJob.Result(1, 0, 0, 1, 0));
+		Game eldenRing = gameRepository.findBySteamAppId(1245620L).orElseThrow();
+		assertThat(eldenRing.getChartRank()).isNull();
+		assertThat(eldenRing.getChartRankedAt()).isEqualTo(NOW);
+		assertThat(rankOf(730L)).isEqualTo(1);
+		// 리뷰 요청은 첫 실행 때 한 번뿐이다
+		verify(steamClient, times(1)).fetchReviews(eq(1245620L), eq("english"), eq(ReviewSort.HELPFUL), anyString(), anyInt());
+		verify(steamClient, times(2)).fetchAppDetails(1245620L);
+	}
+
+	@Test
+	void 순위_밖의_게임은_정보와_가격만_수집하고_동기화_완료로_기록하지_않는다() {
+		Game eldenRing = gameRepository.findBySteamAppId(1245620L).orElseThrow();
+		eldenRing.updateAppType("game");
+		gameRepository.save(eldenRing);
+		givenChart(730L);
+		givenEldenRing();
+		givenCs2();
+
+		CollectJob.Result result = collectJob.run();
+
+		assertThat(result).isEqualTo(new CollectJob.Result(1, 0, 0, 1, 0));
+		Game saved = gameRepository.findBySteamAppId(1245620L).orElseThrow();
+		assertThat(saved.getName()).isEqualTo("ELDEN RING");
+		assertThat(saved.getChartRank()).isNull();
+		assertThat(saved.getLastSyncedAt()).isNull();
+		assertThat(priceHistoryRepository.findByGameIdOrderByCollectedDateDesc(saved.getId()))
+				.singleElement()
+				.satisfies(price -> assertThat(price.getCollectedDate()).isEqualTo(KST_TODAY));
+		assertThat(reviewsOf(saved)).isEmpty();
+		verify(steamClient, never()).fetchReviews(eq(1245620L), anyString(), any(), anyString(), anyInt());
+		verify(steamClient, never()).fetchReviewSummary(1245620L);
+	}
+
+	@Test
+	void 차트_요청이_실패하면_마지막_순위로_수집하고_순위는_그대로_둔다() {
+		givenChart(730L, 431960L, 1245620L);
+		given(steamClient.fetchAppDetails(431960L)).willReturn(read("appdetails_431960_application.json"));
+		givenEldenRing();
+		givenCs2();
+		collectJob.run();
+		given(steamClient.fetchMostPlayedGames()).willThrow(new ResourceAccessException("Read timed out"));
+
+		CollectJob.Result second = collectJob.run();
+
+		assertThat(second).isEqualTo(new CollectJob.Result(2, 0, 0, 0, 0));
+		assertThat(rankOf(730L)).isEqualTo(1);
+		assertThat(rankOf(1245620L)).isEqualTo(3);
+		verify(steamClient, times(2)).fetchAppDetails(1245620L);
+		verify(steamClient, times(1)).fetchAppDetails(431960L);
+	}
+
+	@Test
+	void 차트_형식이_바뀌어도_마지막_순위로_수집한다() {
+		givenEldenRing();
+		givenCs2();
+		collectJob.run();
+		given(steamClient.fetchMostPlayedGames()).willReturn("{\"response\":{}}");
+
+		assertThat(collectJob.run()).isEqualTo(new CollectJob.Result(2, 0, 0, 0, 0));
+		assertThat(rankOf(1245620L)).isEqualTo(1);
+	}
+
+	@Test
+	void 차트도_마지막_순위도_없으면_순위_밖_게임의_정보와_가격만_수집한다() {
+		Game eldenRing = gameRepository.findBySteamAppId(1245620L).orElseThrow();
+		eldenRing.updateAppType("game");
+		gameRepository.save(eldenRing);
+		given(steamClient.fetchMostPlayedGames()).willThrow(new ResourceAccessException("Read timed out"));
+		givenEldenRing();
+
+		assertThat(collectJob.run()).isEqualTo(new CollectJob.Result(0, 0, 0, 1, 0));
+		verify(steamClient, never()).fetchAppDetails(730L);
+	}
+
+	@Test
+	void 한국_상점에_없는_앱은_자리를_세지_않고_다음_순위로_채운다() {
+		givenChart(2357570L, 1245620L, 730L);
+		givenNotInKoreanStore(2357570L);
+		givenEldenRing();
+		givenCs2();
+
+		CollectJob.Result result = collectJob.run();
+
+		assertThat(result).isEqualTo(new CollectJob.Result(2, 1, 0, 0, 0));
+		assertThat(rankOf(2357570L)).isNull();
+		assertThat(rankOf(1245620L)).isEqualTo(2);
+		assertThat(rankOf(730L)).isEqualTo(3);
+		// 비게임처럼 표시하지 않으므로 다음 날 다시 확인한다(한국 상점에 들어오면 자동 수집)
+		assertThat(gameRepository.findBySteamAppId(2357570L).orElseThrow().getAppType()).isNull();
+	}
+
+	@Test
+	void 이미_순위에_있던_앱이_한국_상점에_없으면_다음_실행에서_목록에서_빠진다() {
+		// A 적용 전에 Overwatch 가 실패한 채로 순위를 차지하고 있던 상황
+		Game overwatch = gameRepository.save(Game.register(2357570L));
+		overwatch.rankInChart(23, 23000, NOW);
+		gameRepository.save(overwatch);
+		givenChart(2357570L, 1245620L, 730L);
+		givenNotInKoreanStore(2357570L);
+		givenEldenRing();
+		givenCs2();
+
+		collectJob.run();
+
+		assertThat(rankOf(2357570L)).isNull();
+		assertThat(gameRepository.findRanked()).extracting(Game::getSteamAppId).containsExactly(1245620L, 730L);
+	}
+
+	@Test
+	void 설정의_제외_앱은_요청하지_않고_자리도_세지_않는다() {
+		givenChart(999777L, 1245620L, 730L);
+		givenEldenRing();
+		givenCs2();
+
+		CollectJob.Result result = collectJob.run();
+
+		assertThat(result).isEqualTo(new CollectJob.Result(2, 0, 0, 0, 0));
+		assertThat(gameRepository.findBySteamAppId(999777L)).isEmpty();
+		verify(steamClient, never()).fetchAppDetails(999777L);
+		assertThat(rankOf(1245620L)).isEqualTo(2);
+	}
+
+	@Test
+	void 이미_수집된_게임을_제외_목록에_넣으면_순위가_비워지고_정보와_가격도_받지_않는다() {
+		Game excluded = gameRepository.save(Game.register(999777L));
+		excluded.updateAppType("game");
+		excluded.rankInChart(1, 1000, NOW);
+		gameRepository.save(excluded);
+		givenChart(999777L, 1245620L, 730L);
+		givenEldenRing();
+		givenCs2();
+
+		CollectJob.Result result = collectJob.run();
+
+		assertThat(result).isEqualTo(new CollectJob.Result(2, 0, 0, 0, 0));
+		assertThat(rankOf(999777L)).isNull();
+		verify(steamClient, never()).fetchAppDetails(999777L);
+	}
+
+	@Test
+	void 한쪽_언어_리뷰가_없어서_reviews_필드가_빠져도_수집에_성공한다() {
+		givenEldenRing();
+		givenReviews(1245620L, "koreana", ReviewSort.HELPFUL, "reviews_no_reviews_field.json");
+		givenCs2();
+
+		CollectJob.Result result = collectJob.run();
+
+		assertThat(result).isEqualTo(new CollectJob.Result(2, 0, 0, 0, 0));
+		Game eldenRing = gameRepository.findBySteamAppId(1245620L).orElseThrow();
+		assertThat(eldenRing.getLastSyncedAt()).isEqualTo(NOW);
+		assertThat(reviewsOf(eldenRing)).extracting(Review::getLanguage).containsOnly("english");
+	}
+
+	// ---- 리뷰 품질 기준 ----
+
+	@Test
+	void 품질_기준에_못_미치는_리뷰는_저장하지_않는다() {
+		givenEldenRing();
+		// 반복 문자만 있는 리뷰(접으면 1자)와 정상 리뷰. 상한 2건 안에 둘 다 들어온다
+		given(steamClient.fetchReviews(eq(1245620L), eq("koreana"), eq(ReviewSort.HELPFUL), anyString(), anyInt()))
+				.willReturn(reviewsJson("koreana",
+						"ko-junk", "ㅋㅋㅋㅋㅋㅋㅋㅋㅋㅋㅋㅋㅋㅋㅋㅋㅋㅋㅋㅋ",
+						"ko-good", "보스 패턴을 익히는 재미가 있어요"));
+		givenCs2();
+
+		assertThat(collectJob.run()).isEqualTo(new CollectJob.Result(2, 0, 0, 0, 0));
+
+		Game eldenRing = gameRepository.findBySteamAppId(1245620L).orElseThrow();
+		assertThat(reviewsOf(eldenRing)).filteredOn(r -> r.getLanguage().equals("koreana"))
+				.extracting(Review::getSteamReviewId)
+				.containsExactly("ko-good");
+		// 걸러진 리뷰가 있어도 수집은 성공이다
+		assertThat(eldenRing.getHelpfulReviewsSyncedAt()).isEqualTo(NOW);
+	}
+
+	@Test
+	void review_테이블에는_작성자_정보_컬럼이_없다() {
+		List<String> columns = jdbcTemplate.queryForList(
+				"select column_name from information_schema.columns where table_name = 'review'", String.class);
+
+		assertThat(columns).noneMatch(column -> column.contains("author") || column.contains("steamid")
+				|| column.contains("steam_id"));
+	}
+
+	/** 주어진 순서대로 1위부터 순위를 매긴 차트. 최고 동시접속자 수는 순위 x 1000 */
+	private void givenChart(long... appIds) {
+		StringBuilder ranks = new StringBuilder();
+		for (int i = 0; i < appIds.length; i++) {
+			if (i > 0) {
+				ranks.append(',');
+			}
+			ranks.append("{\"rank\":%d,\"appid\":%d,\"last_week_rank\":%d,\"peak_in_game\":%d}"
+					.formatted(i + 1, appIds[i], i + 1, (i + 1) * 1000));
+		}
+		given(steamClient.fetchMostPlayedGames()).willReturn("{\"response\":{\"rollup_date\":1795737600,\"ranks\":[" + ranks + "]}}");
+	}
+
+	private Integer rankOf(long steamAppId) {
+		return gameRepository.findBySteamAppId(steamAppId).orElseThrow().getChartRank();
+	}
+
+	private void givenEldenRing() {
+		given(steamClient.fetchAppDetails(1245620L)).willReturn(read("appdetails_1245620.json"));
+		givenReviews(1245620L, "koreana", ReviewSort.HELPFUL, "reviews_koreana_helpful.json");
+		givenReviews(1245620L, "english", ReviewSort.HELPFUL, "reviews_english_helpful.json");
+	}
+
+	private void givenNotInKoreanStore(long appId) {
+		given(steamClient.fetchAppDetails(appId)).willReturn("{\"%d\":{\"success\":false}}".formatted(appId));
+	}
+
+	/** 테스트용으로 CS2 를 유료 게임으로 가정한 응답. 무료 게임은 TOP 에서 빠지므로 대부분의 테스트는 이쪽을 쓴다 */
+	private void givenCs2() {
+		given(steamClient.fetchAppDetails(730L)).willReturn(read("appdetails_730_paid.json"));
+	}
+
+	/** 실제처럼 무료인 CS2 */
+	private void givenCs2Free() {
+		given(steamClient.fetchAppDetails(730L)).willReturn(read("appdetails_730_free.json"));
+	}
+
+	private void givenReviews(long appId, String language, ReviewSort sort, String fixture) {
+		given(steamClient.fetchReviews(eq(appId), eq(language), eq(sort), anyString(), anyInt()))
+				.willReturn(read(fixture));
+	}
+
+	/** id, 본문 순서로 받은 리뷰들로 GetAppReviews 첫 페이지 응답을 만든다 */
+	private static String reviewsJson(String language, String... idAndContent) {
+		StringBuilder reviews = new StringBuilder();
+		for (int i = 0; i < idAndContent.length; i += 2) {
+			if (i > 0) {
+				reviews.append(',');
+			}
+			reviews.append("""
+					{"recommendationid":"%s","author":{"playtime_at_review":600},"language":"%s","review":"%s",
+					"timestamp_created":1794664878,"voted_up":true,"votes_up":1}"""
+					.formatted(idAndContent[i], language, idAndContent[i + 1]));
+		}
+		return """
+				{"response":{"query_summary":{"num_reviews":%d,"review_score":8,"total_positive":0,"total_negative":0,
+				"total_reviews":10},"reviews":[%s],"cursor":"*"}}""".formatted(idAndContent.length / 2, reviews);
+	}
+
+	private void setHelpfulSyncedAt(Instant syncedAt) {
+		jdbcTemplate.update("update game set helpful_reviews_synced_at = ? where steam_app_id = 1245620",
+				Timestamp.from(syncedAt));
+	}
+
+	private List<Review> reviewsOf(Game game) {
+		return reviewRepository.findByGameIdOrderByWrittenAtDesc(game.getId(), Pageable.unpaged()).getContent();
+	}
+}

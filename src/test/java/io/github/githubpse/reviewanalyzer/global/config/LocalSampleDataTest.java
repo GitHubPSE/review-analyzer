@@ -1,0 +1,62 @@
+package io.github.githubpse.reviewanalyzer.global.config;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import io.github.githubpse.reviewanalyzer.TestcontainersConfiguration;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.annotation.Import;
+import org.springframework.jdbc.core.JdbcTemplate;
+
+/**
+ * 로컬 샘플 데이터 SQL 이 지금 스키마에서 오류 없이 들어가고, 화면 개발에 필요한 경우를 담고 있는지 확인한다.
+ * 이 테스트만 샘플 위치를 더하므로 별도 컨텍스트(별도 DB 컨테이너)에서 돈다.
+ */
+@SpringBootTest(properties = {
+		"steam.collect.enabled=false",
+		"spring.flyway.locations=classpath:db/migration,classpath:db/local-sample"
+})
+@Import(TestcontainersConfiguration.class)
+class LocalSampleDataTest {
+
+	@Autowired
+	JdbcTemplate jdbc;
+
+	@Test
+	void 게임_5개가_순위_1위부터_5위까지_들어간다() {
+		assertThat(jdbc.queryForList("SELECT chart_rank FROM game ORDER BY chart_rank", Integer.class))
+				.containsExactly(1, 2, 3, 4, 5);
+	}
+
+	@Test
+	void 화면_개발에_필요한_경우를_담고_있다() {
+		// 무한 스크롤 2페이지(한 페이지 20건)
+		assertThat(koreanReviews(1245620)).isGreaterThan(20);
+		// 한국어 리뷰가 없는 게임
+		assertThat(koreanReviews(413150)).isZero();
+		// 300자를 넘는 긴 리뷰, 스포일러
+		assertThat(count("SELECT COUNT(*) FROM review WHERE length(content) > 300")).isPositive();
+		assertThat(count("SELECT COUNT(*) FROM review WHERE content LIKE '%[spoiler]%'")).isPositive();
+		// 무료 게임은 가격 이력이 없다
+		assertThat(count("""
+				SELECT COUNT(*) FROM game_price_history p JOIN game g ON g.id = p.game_id WHERE g.is_free
+				""")).isZero();
+		// 수집 중(정보 없음) 게임
+		assertThat(count("SELECT COUNT(*) FROM game WHERE name IS NULL AND last_synced_at IS NULL")).isEqualTo(1);
+		// 할인 중인 최근 가격
+		assertThat(count("SELECT COUNT(*) FROM game_price_history WHERE discount_percent > 0 AND collected_date = CURRENT_DATE"))
+				.isPositive();
+	}
+
+	private long koreanReviews(long appId) {
+		return jdbc.queryForObject("""
+				SELECT COUNT(*) FROM review r JOIN game g ON g.id = r.game_id
+				WHERE g.steam_app_id = ? AND r.language = 'koreana'
+				""", Long.class, appId);
+	}
+
+	private long count(String sql) {
+		return jdbc.queryForObject(sql, Long.class);
+	}
+}

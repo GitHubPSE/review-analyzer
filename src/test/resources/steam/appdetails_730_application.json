@@ -1,0 +1,23 @@
+{
+  "730": {
+    "success": true,
+    "data": {
+      "type": "application",
+      "name": "Sample Utility",
+      "steam_appid": 730,
+      "is_free": false,
+      "short_description": "게임이 아닌 소프트웨어 샘플.",
+      "supported_languages": "영어, 한국어",
+      "price_overview": {
+        "currency": "KRW",
+        "initial": 450000,
+        "final": 450000,
+        "discount_percent": 0
+      },
+      "release_date": {
+        "coming_soon": false,
+        "date": "2018년 11월 16일"
+      }
+    }
+  }
+}

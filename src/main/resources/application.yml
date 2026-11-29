@@ -1,0 +1,84 @@
+spring:
+  application:
+    name: review-analyzer
+  servlet:
+    encoding:
+      # application/json 에는 charset이 붙지 않아 브라우저가 CP949 등으로 추측해 한글이 깨진다
+      charset: UTF-8
+      force-response: true
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+    properties:
+      hibernate:
+        format_sql: true
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+
+steam:
+  store-base-url: https://store.steampowered.com
+  api-base-url: https://api.steampowered.com
+  connect-timeout: 5s
+  read-timeout: 10s
+  # appdetails 는 비공식 API라 요청 제한(대략 5분 200회)을 고려해 간격을 둔다
+  request-interval: 1500ms
+  collect:
+    enabled: true
+    cron: "0 0 1 * * *"   # 매일 01:00 (Asia/Seoul). 수집 → 보관 정리 → 항목 분석(analysis.windows 의 after-collect 창) 순서로 이어서 실행한다
+    # 수집 대상: Steam 최고 동시접속자 차트(전 세계 기준)에서 비게임 앱·무료 게임을 뺀 상위 N개
+    # 운영은 STEAM_COLLECT_TOP_GAMES 환경변수로 바꾼다(application-prod.yml)
+    # 순위 밖으로 밀려난 게임은 정보·가격만 계속 수집한다(가격 이력은 다시 받을 수 없음)
+    top-games: 50
+    # Steam 이 type=game 으로 주지만 게임이 아닌 앱. 수집하지 않고 TOP 자리도 세지 않는다
+    excluded-app-ids:
+      - 431960   # Wallpaper Engine (배경화면 소프트웨어)
+    # 리뷰: 언어마다 "도움이 됨 순"만 받는다(최신순은 받지 않는다)
+    review:
+      languages: [english, koreana]
+      helpful-count: 50          # 언어별
+      helpful-day-range: 365     # 도움이 됨 순 대상 기간(일). 1 이상, retention-days 이하
+      helpful-interval-days: 7   # 도움이 됨 순 수집 주기(일). 처음 등록된 게임은 바로 수집
+      retention-days: 365        # 작성일이 이보다 오래된 리뷰는 수집 뒤 지운다
+      # 저장하지 않을 리뷰. 길이는 BBCode·공백을 지우고 같은 글자 반복을 1자로 접은 뒤 센다
+      quality:
+        min-length:
+          koreana: 15
+          english: 30
+        min-letter-ratio: 0.3    # 문자(한글·영문 등) 비율이 이보다 낮으면 제외(점자·기호 그림)
+        min-votes-up: 0          # 0 = 추천 수는 보지 않는다
+
+# 2단계 LLM 항목 분석. 시각은 Asia/Seoul 기준
+analysis:
+  enabled: false                 # 운영은 ANALYSIS_ENABLED 로 켠다(application-prod.yml)
+  base-url: http://localhost:11434
+  model: qwen3.5:27b
+  prompt-version: aspect-v1      # src/main/resources/prompts/aspect-v1.txt. 프롬프트를 바꾸면 새 파일과 새 버전
+  connect-timeout: 5s
+  request-timeout: 5m            # 묶음 1회 응답 제한. 창이 끝나도 진행 중인 요청은 이 시간 안에 끝난다
+  num-ctx: 16384                 # 요청마다 바뀌면 모델을 다시 올리므로 고정
+  keep-alive: 30m
+  batch-size: 20                 # 한 요청에 묶는 리뷰 수 상한
+  batch-max-chars: 10000         # 한 요청에 묶는 본문 글자 수 합계 상한(컨텍스트를 넘지 않게)
+  review-max-chars: 3000         # 리뷰 1건에서 보내는 최대 글자 수
+  # 분석을 돌려도 되는 시간 창 [start, end). 창이 끝나면 새 요청을 시작하지 않는다.
+  # 백업 구간 [backup-time, backup-time + backup-duration) 과 겹치면 기동에 실패한다(창 끝 + request-timeout 까지 검사)
+  windows:
+    - start: "01:00"
+      end: "03:40"
+      after-collect: true        # 따로 시작하지 않고 01:00 수집·정리가 끝나면 이어서 시작
+    - start: "04:30"
+      end: "08:00"
+  backup-time: "04:00"           # compose.prod.yaml 의 BACKUP_TIME 과 같은 값(운영은 환경변수로 함께 넘긴다)
+  backup-duration: 30m
+  # 시험 실행: 기동 직후 한 번, 창과 analysis.enabled 를 보지 않고 max-reviews 건까지만 분석한다
+  manual:
+    run-on-startup: false
+    max-reviews: 100
