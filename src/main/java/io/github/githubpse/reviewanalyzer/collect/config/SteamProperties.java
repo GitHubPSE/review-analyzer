@@ -21,13 +21,14 @@ public record SteamProperties(
 		Collect collect) {
 
 	/**
-	 * @param cron     수집 실행 시각 (Asia/Seoul 기준)
+	 * @param cron           수집 실행 시각 (Asia/Seoul 기준). "-" 면 예약하지 않는다
+	 * @param runOnStartup   true 면 기동이 끝난 뒤 수집 → 보관 정리를 한 번 실행한다(수동 수집)
 	 * @param topGames       Steam 최고 동시접속자 차트에서 정보·가격·리뷰를 전부 수집할 게임 수(비게임 앱 제외).
 	 *                       차트가 100개만 주므로 비게임 앱을 빼면 이 값을 다 채우지 못할 수 있다
 	 * @param excludedAppIds Steam 이 type=game 으로 분류하지만 게임이 아닌 앱(예: Wallpaper Engine).
 	 *                       수집하지 않고 TOP 자리도 세지 않는다. 이미 수집한 데이터는 남는다
 	 */
-	public record Collect(boolean enabled, String cron, int topGames, Set<Long> excludedAppIds, Review review) {
+	public record Collect(boolean enabled, String cron, boolean runOnStartup, int topGames, Set<Long> excludedAppIds, Review review) {
 
 		public Collect {
 			if (topGames < 1) {

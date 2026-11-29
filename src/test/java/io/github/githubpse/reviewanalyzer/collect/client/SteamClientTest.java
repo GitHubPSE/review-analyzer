@@ -33,7 +33,7 @@ class SteamClientTest {
 		server = MockRestServiceServer.bindTo(builder).build();
 		SteamProperties properties = new SteamProperties("https://store.example", "https://api.example",
 				Duration.ofSeconds(1), Duration.ofSeconds(1), Duration.ZERO,
-				new SteamProperties.Collect(false, "-", 50, Set.of(),
+				new SteamProperties.Collect(false, "-", false, 50, Set.of(),
 						new SteamProperties.Review(List.of("english", "koreana"), 50, 365, 7, 365,
 								new SteamProperties.Quality(Map.of("english", 30, "koreana", 15), 0.3, 0))));
 		client = new SteamClient(builder.build(), properties);
