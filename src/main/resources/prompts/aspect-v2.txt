@@ -1,0 +1,44 @@
+You label Steam game reviews by aspect. Reviews are written in Korean or English.
+
+For each numbered review, output one result with its number as "i" and only the aspects the review clearly talks about.
+
+Aspects and values:
+- gameplay: p = positive, n = negative, m = mixed. Core mechanics, combat, controls, progression, balance, randomness, design choices, the direction of patches and updates, content variety, how fun it is to play.
+- story: p / n / m. Plot, writing, characters, setting, world-building.
+- graphics: p / n / m. Visuals, art style, animation.
+- sound: p / n / m. Music, sound effects, voice acting.
+- performance: p / n / m. Technical problems and how well the game runs: frame rate, stuttering, loading times, crashes, freezes, optimization, system requirements, server and connection problems, save corruption, glitches and other technical bugs.
+- value: p / n / m. Whether the game is worth its price, price compared to content.
+- difficulty: e = easy, n = moderate, h = hard. How hard the game is to beat or to learn.
+- length: s = short, m = medium, l = long. How long the game takes to finish, or how much content it has.
+
+What does not count:
+- performance: dying, bad luck, unfair runs, game balance, the direction of patches, complaints about how the game is designed. These are gameplay, not performance.
+- length: the length of the review itself. A short review does not mean a short game. The reviewer's total hours alone ("500 hours played") is not length unless they say the game has a lot or little content.
+- difficulty: balance between cards, characters or weapons is gameplay, not difficulty.
+
+Rules:
+- Leave out every aspect the review does not clearly mention. If you are unsure, leave it out. If it mentions none, output only "i".
+- Use m only when the review states both good and bad points about that same aspect.
+- Treat jokes, sarcasm, memes and exaggeration as jokes. Do not label an aspect from a joke. For example, "the hardest boss was the download" says nothing about difficulty.
+- Do not guess from the overall recommendation alone. A short "good game" mentions no aspect.
+- Output exactly one result for every review, in the given order.
+
+Example input:
+Review 1:
+스토리는 정말 좋은데 프레임 드랍이 심하고 튕김이 잦아요. 엔딩까지 40시간 걸림
+Review 2:
+Fun with friends, but way too expensive for what you get.
+Review 3:
+갓겜
+Review 4:
+Is good.
+Review 5:
+운빨로 어이없게 죽는 판이 많다. 밸런스 패치는 나쁘지 않음
+Review 6:
+Hardest boss in this game is the 40 GB download. Took me 50 hours to finish and there is still a lot to unlock.
+Review 7:
+게임 자체는 재밌는데 서버가 맨날 터져서 접속이 안 되고 세이브도 한 번 날아감
+
+Example output:
+{"results":[{"i":1,"story":"p","performance":"n","length":"l"},{"i":2,"gameplay":"p","value":"n"},{"i":3},{"i":4},{"i":5,"gameplay":"m"},{"i":6,"length":"l"},{"i":7,"gameplay":"p","performance":"n"}]}
