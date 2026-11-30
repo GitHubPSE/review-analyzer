@@ -42,7 +42,7 @@ services:
       DB_PASSWORD: ${DB_PASSWORD}
       STEAM_COLLECT_TOP_GAMES: ${STEAM_COLLECT_TOP_GAMES:-50}
       # 분석 창이 백업 시각과 겹치지 않는지 기동할 때 검사하려고 backup 과 같은 값을 넘긴다
-      BACKUP_TIME: ${BACKUP_TIME:-04:00}
+      BACKUP_TIME: ${BACKUP_TIME:-06:30}
       ANALYSIS_ENABLED: ${ANALYSIS_ENABLED:-false}
       ANALYSIS_BATCH_SIZE: ${ANALYSIS_BATCH_SIZE:-20}
     # 외부 공개는 Cloudflare Tunnel이 맡는다. 서버 밖에서 8080으로 직접 접근할 수 없게 루프백에만 연다.
@@ -61,7 +61,7 @@ services:
       PGDATABASE: ${DB_NAME}
       PGUSER: ${DB_USER}
       PGPASSWORD: ${DB_PASSWORD}
-      BACKUP_TIME: ${BACKUP_TIME:-04:00}
+      BACKUP_TIME: ${BACKUP_TIME:-06:30}
       BACKUP_RETENTION_DAYS: ${BACKUP_RETENTION_DAYS:-14}
       TZ: Asia/Seoul
     volumes:

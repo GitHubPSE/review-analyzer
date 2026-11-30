@@ -17,14 +17,13 @@ public final class AnalysisFixtures {
 	public static final JsonMapper JSON = JsonMapper.builder().build();
 
 	public static final List<Window> DEFAULT_WINDOWS = List.of(
-			new Window(LocalTime.of(1, 0), LocalTime.of(3, 40), true),
-			new Window(LocalTime.of(4, 30), LocalTime.of(8, 0), false));
+			new Window(LocalTime.of(1, 0), LocalTime.of(6, 0), true));
 
 	private AnalysisFixtures() {
 	}
 
 	public static AnalysisProperties properties(int batchSize, int batchMaxChars, int reviewMaxChars) {
-		return properties(batchSize, batchMaxChars, reviewMaxChars, DEFAULT_WINDOWS, LocalTime.of(4, 0));
+		return properties(batchSize, batchMaxChars, reviewMaxChars, DEFAULT_WINDOWS, LocalTime.of(6, 30));
 	}
 
 	public static AnalysisProperties properties(int batchSize, int batchMaxChars, int reviewMaxChars,

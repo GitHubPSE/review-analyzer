@@ -1,6 +1,5 @@
 package io.github.githubpse.reviewanalyzer.analysis.service;
 
-import static io.github.githubpse.reviewanalyzer.analysis.AnalysisFixtures.DEFAULT_WINDOWS;
 import static io.github.githubpse.reviewanalyzer.analysis.AnalysisFixtures.properties;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
@@ -8,33 +7,38 @@ import static org.mockito.BDDMockito.then;
 import static org.mockito.Mockito.mock;
 
 import io.github.githubpse.reviewanalyzer.analysis.config.AnalysisProperties;
+import io.github.githubpse.reviewanalyzer.analysis.config.AnalysisProperties.Window;
 import java.time.Clock;
 import java.time.Instant;
+import java.time.LocalTime;
 import java.time.ZoneOffset;
 import org.junit.jupiter.api.Test;
 
 /** 시각은 KST. 테스트의 Instant 는 UTC 라서 9시간을 뺀 값이다 */
 class AnalysisRunnerTest {
 
+	/** 수집 뒤가 아닌 예약 창. 기본 설정에는 없어서 테스트에서 만든다 */
+	static final Window SCHEDULED = new Window(LocalTime.of(4, 30), LocalTime.of(8, 0), false);
+
 	AnalysisJob job = mock(AnalysisJob.class);
 
 	@Test
-	void 수집이_01시07분에_끝나면_03시40분까지_분석한다() {
+	void 수집이_01시07분에_끝나면_06시까지_분석한다() {
 		runner("2026-11-29T16:07:00Z").runAfterCollect();   // KST 11-30 01:07
 
-		then(job).should().run(eq("수집 뒤"), eq(Instant.parse("2026-11-29T18:40:00Z")), eq(Integer.MAX_VALUE));
+		then(job).should().run(eq("수집 뒤"), eq(Instant.parse("2026-11-29T21:00:00Z")), eq(Integer.MAX_VALUE));
 	}
 
 	@Test
-	void 수집이_03시40분_뒤에_끝나면_수집_뒤_분석은_건너뛴다() {
-		runner("2026-11-29T18:45:00Z").runAfterCollect();   // KST 03:45
+	void 수집이_06시_뒤에_끝나면_수집_뒤_분석은_건너뛴다() {
+		runner("2026-11-29T21:05:00Z").runAfterCollect();   // KST 06:05
 
 		then(job).shouldHaveNoInteractions();
 	}
 
 	@Test
-	void 두번째_창은_04시30분에_시작해_08시까지_분석한다() {
-		runner("2026-11-29T19:30:00Z").runWindow(DEFAULT_WINDOWS.get(1));   // KST 04:30
+	void 예약_창은_시작_시각부터_창_끝까지_분석한다() {
+		runner("2026-11-29T19:30:00Z").runWindow(SCHEDULED);   // KST 04:30
 
 		then(job).should().run(eq("04:30 창"), eq(Instant.parse("2026-11-29T23:00:00Z")), eq(Integer.MAX_VALUE));
 	}
@@ -49,7 +53,7 @@ class AnalysisRunnerTest {
 		AnalysisRunner runner = new AnalysisRunner(job, disabled, clockAt("2026-11-29T16:07:00Z"));
 
 		runner.runAfterCollect();
-		runner.runWindow(DEFAULT_WINDOWS.get(1));
+		runner.runWindow(SCHEDULED);
 
 		then(job).shouldHaveNoInteractions();
 	}
