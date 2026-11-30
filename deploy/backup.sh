@@ -5,7 +5,7 @@
 set -euo pipefail
 
 BACKUP_DIR=/backups
-BACKUP_TIME="${BACKUP_TIME:-04:00}"
+BACKUP_TIME="${BACKUP_TIME:-06:30}"
 BACKUP_RETENTION_DAYS="${BACKUP_RETENTION_DAYS:-14}"
 
 log() { echo "[backup] $(date '+%Y-%m-%d %H:%M:%S %Z') $*"; }

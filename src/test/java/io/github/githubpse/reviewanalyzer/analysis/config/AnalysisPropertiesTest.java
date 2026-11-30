@@ -14,24 +14,24 @@ import org.junit.jupiter.api.Test;
 /** 분석 창이 백업 구간과 겹치지 않는지 기동할 때 검사한다 */
 class AnalysisPropertiesTest {
 
-	static final LocalTime BACKUP = LocalTime.of(4, 0);
+	static final LocalTime BACKUP = LocalTime.of(6, 30);
 
 	@Test
-	void 기본_창_01시_03시40분과_04시30분_08시는_04시_백업과_겹치지_않는다() {
+	void 기본_창_01시_06시는_06시30분_백업과_겹치지_않는다() {
 		assertThatNoException().isThrownBy(() -> properties(20, 10000, 3000));
 	}
 
 	@Test
 	void 두번째_창이_백업_뒤_30분_안에_시작하면_기동에_실패한다() {
-		List<Window> windows = List.of(window(1, 0, 3, 40, true), window(4, 20, 8, 0, false));
+		List<Window> windows = List.of(window(1, 0, 6, 0, true), window(6, 50, 8, 0, false));
 
 		assertThatIllegalArgumentException().isThrownBy(() -> properties(20, 10000, 3000, windows, BACKUP))
 				.withMessageContaining("windows[1]").withMessageContaining("백업 구간");
 	}
 
 	@Test
-	void 두번째_창이_백업_시각을_품으면_기동에_실패한다() {
-		List<Window> windows = List.of(window(3, 0, 5, 0, false));
+	void 창이_백업_시각을_품으면_기동에_실패한다() {
+		List<Window> windows = List.of(window(6, 0, 7, 0, false));
 
 		assertThatIllegalArgumentException().isThrownBy(() -> properties(20, 10000, 3000, windows, BACKUP))
 				.withMessageContaining("백업 구간");
@@ -39,21 +39,21 @@ class AnalysisPropertiesTest {
 
 	@Test
 	void 창_끝에_요청_제한_시간_5분을_더해도_백업_전에_끝나야_한다() {
-		// 03:56 + 5분 = 04:01 > 04:00
-		List<Window> late = List.of(window(1, 0, 3, 56, true));
+		// 06:26 + 5분 = 06:31 > 06:30
+		List<Window> late = List.of(window(1, 0, 6, 26, true));
 		assertThatIllegalArgumentException().isThrownBy(() -> properties(20, 10000, 3000, late, BACKUP))
 				.withMessageContaining("최대 5분");
 
-		// 03:55 + 5분 = 04:00 은 통과
-		List<Window> ok = List.of(window(1, 0, 3, 55, true));
+		// 06:25 + 5분 = 06:30 은 통과
+		List<Window> ok = List.of(window(1, 0, 6, 25, true));
 		assertThatNoException().isThrownBy(() -> properties(20, 10000, 3000, ok, BACKUP));
 	}
 
 	@Test
 	void 백업_시각을_바꾸면_그에_맞춰_검사한다() {
-		// 백업을 02:00 으로 옮기면 기본 첫 창(01:00~03:40)과 겹친다
+		// 백업을 05:00 으로 옮기면 기본 창(01:00~06:00)과 겹친다
 		assertThatIllegalArgumentException()
-				.isThrownBy(() -> properties(20, 10000, 3000, AnalysisFixtures.DEFAULT_WINDOWS, LocalTime.of(2, 0)))
+				.isThrownBy(() -> properties(20, 10000, 3000, AnalysisFixtures.DEFAULT_WINDOWS, LocalTime.of(5, 0)))
 				.withMessageContaining("windows[0]");
 	}
 

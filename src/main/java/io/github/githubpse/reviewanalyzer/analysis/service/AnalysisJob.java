@@ -45,7 +45,7 @@ public class AnalysisJob {
 	}
 
 	/**
-	 * @param trigger    로그에 남길 실행 이유(수집 뒤, 04:30 창, 시험 실행)
+	 * @param trigger    로그에 남길 실행 이유(수집 뒤, 예약 창, 시험 실행)
 	 * @param deadline   이 시각이 지나면 새 요청을 보내지 않는다
 	 * @param maxReviews 이번 실행에서 분석할 최대 리뷰 수
 	 */
