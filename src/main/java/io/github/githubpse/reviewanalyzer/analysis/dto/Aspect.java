@@ -46,6 +46,16 @@ public enum Aspect {
 		return Optional.ofNullable(kind.values.get(code));
 	}
 
+	/** 평가형(positive/negative/mixed)이면 true. 난이도·분량은 false */
+	public boolean isRating() {
+		return kind == Kind.RATING;
+	}
+
+	/** DB 에 저장되는 값(positive 등). 프롬프트·스키마와 같은 순서 */
+	public List<String> storedValues() {
+		return List.copyOf(kind.values.values());
+	}
+
 	public static Optional<Aspect> fromKey(String key) {
 		return Arrays.stream(values()).filter(aspect -> aspect.key.equals(key)).findFirst();
 	}

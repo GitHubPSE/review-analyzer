@@ -1,0 +1,155 @@
+package io.github.githubpse.reviewanalyzer.analysis.service;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import io.github.githubpse.reviewanalyzer.RepositoryTest;
+import io.github.githubpse.reviewanalyzer.analysis.AnalysisFixtures;
+import io.github.githubpse.reviewanalyzer.analysis.config.AnalysisProperties;
+import io.github.githubpse.reviewanalyzer.analysis.dto.Aspect;
+import io.github.githubpse.reviewanalyzer.analysis.dto.AspectSummaryResponse;
+import io.github.githubpse.reviewanalyzer.analysis.dto.RatingAspectStat;
+import io.github.githubpse.reviewanalyzer.analysis.dto.ScaleAspectStat;
+import io.github.githubpse.reviewanalyzer.analysis.entity.ReviewAnalysis;
+import io.github.githubpse.reviewanalyzer.analysis.repository.ReviewAnalysisRepository;
+import io.github.githubpse.reviewanalyzer.catalog.entity.Game;
+import io.github.githubpse.reviewanalyzer.catalog.exception.GameNotFoundException;
+import io.github.githubpse.reviewanalyzer.catalog.repository.GameRepository;
+import io.github.githubpse.reviewanalyzer.review.entity.Review;
+import io.github.githubpse.reviewanalyzer.review.repository.ReviewRepository;
+import jakarta.persistence.EntityManager;
+import java.time.Instant;
+import java.util.Arrays;
+import java.util.Map;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Import;
+
+/** 현재 프롬프트 버전(aspect-v3)의 성공한 분석만, 이 게임 것만 센다 */
+@RepositoryTest
+@Import({AspectSummaryQueryService.class, AspectSummaryQueryServiceTest.Config.class})
+class AspectSummaryQueryServiceTest {
+
+	static final String VERSION = "aspect-v3";
+	static final Instant FIRST = Instant.parse("2026-11-30T16:30:00Z");
+	static final Instant LAST = Instant.parse("2026-11-30T18:10:00Z");
+
+	@TestConfiguration
+	static class Config {
+		@Bean
+		AnalysisProperties analysisProperties() {
+			return AnalysisFixtures.properties(20, 10000, 3000);
+		}
+	}
+
+	@Autowired
+	AspectSummaryQueryService service;
+
+	@Autowired
+	GameRepository gameRepository;
+
+	@Autowired
+	ReviewRepository reviewRepository;
+
+	@Autowired
+	ReviewAnalysisRepository analysisRepository;
+
+	@Autowired
+	EntityManager em;
+
+	Game game;
+	Game other;
+	int seq;
+
+	@BeforeEach
+	void setUp() {
+		game = gameRepository.save(Game.register(999_601L));
+		other = gameRepository.save(Game.register(999_602L));
+
+		success(game, Map.of("gameplay", "positive", "difficulty", "hard"), FIRST);
+		success(game, Map.of("gameplay", "negative", "story", "mixed"), LAST);
+		success(game, Map.of("gameplay", "positive"), FIRST);
+		success(game, Map.of(), FIRST);   // 아무 항목도 언급하지 않은 리뷰도 분석 수에 든다
+
+		// 세지 않는 것: 실패, 다른 버전, 다른 게임
+		analysisRepository.save(ReviewAnalysis.failed(review(game), "m", VERSION, "형식 오류", LAST.plusSeconds(60)));
+		analysisRepository.save(ReviewAnalysis.success(review(game), "m", "aspect-v2",
+				Map.of("gameplay", "negative"), LAST.plusSeconds(60)));
+		success(other, Map.of("gameplay", "negative"), LAST.plusSeconds(60));
+		em.flush();
+		em.clear();
+	}
+
+	@Test
+	void 현재_버전의_성공한_분석만_이_게임_것만_센다() {
+		AspectSummaryResponse summary = service.getSummary(game.getId());
+
+		assertThat(summary.gameId()).isEqualTo(game.getId());
+		assertThat(summary.analyzedReviewCount()).isEqualTo(4);
+		assertThat(summary.lastAnalyzedAt()).isEqualTo(LAST);
+
+		RatingAspectStat gameplay = (RatingAspectStat) summary.aspects().get("gameplay");
+		assertThat(gameplay.mentionCount()).isEqualTo(3);
+		assertThat(gameplay.mentionRate()).isEqualTo(75.0);
+		assertThat(gameplay.positiveCount()).isEqualTo(2);
+		assertThat(gameplay.negativeCount()).isEqualTo(1);
+		assertThat(gameplay.positiveRate()).isEqualTo(66.7);
+		assertThat(gameplay.label()).isNull();
+
+		RatingAspectStat story = (RatingAspectStat) summary.aspects().get("story");
+		assertThat(story.mixedCount()).isEqualTo(1);
+
+		ScaleAspectStat difficulty = (ScaleAspectStat) summary.aspects().get("difficulty");
+		assertThat(difficulty.counts()).containsExactly(
+				Map.entry("easy", 0), Map.entry("normal", 0), Map.entry("hard", 1));
+	}
+
+	@Test
+	void 항목_9개를_정해진_순서와_모양으로_항상_담는다() {
+		AspectSummaryResponse summary = service.getSummary(game.getId());
+
+		assertThat(summary.aspects().keySet())
+				.containsExactly(Arrays.stream(Aspect.values()).map(Aspect::key).toArray(String[]::new));
+		assertThat(summary.aspects().get("service")).isEqualTo(new RatingAspectStat(0, 0.0, 0, 0, 0, 0.0, null));
+		assertThat(summary.aspects().get("length")).isInstanceOf(ScaleAspectStat.class);
+	}
+
+	@Test
+	void 분석이_없으면_전부_0이고_마지막_분석_시각은_null() {
+		Game fresh = gameRepository.save(Game.register(999_603L));
+
+		AspectSummaryResponse summary = service.getSummary(fresh.getId());
+
+		assertThat(summary.analyzedReviewCount()).isZero();
+		assertThat(summary.lastAnalyzedAt()).isNull();
+		assertThat(summary.aspects()).hasSize(9);
+		assertThat(summary.aspects().values()).allSatisfy(stat -> assertThat(stat.mentionCount()).isZero());
+	}
+
+	@Test
+	void 없는_게임이면_GameNotFoundException() {
+		assertThatThrownBy(() -> service.getSummary(-1L)).isInstanceOf(GameNotFoundException.class);
+	}
+
+	@Test
+	void 비게임_앱이면_GameNotFoundException() {
+		Game tool = Game.register(999_604L);
+		tool.updateAppType("dlc");
+		gameRepository.save(tool);
+
+		assertThatThrownBy(() -> service.getSummary(tool.getId())).isInstanceOf(GameNotFoundException.class);
+	}
+
+	private void success(Game target, Map<String, String> aspects, Instant analyzedAt) {
+		analysisRepository.save(ReviewAnalysis.success(review(target), "m", VERSION, aspects, analyzedAt));
+	}
+
+	private Review review(Game target) {
+		String id = "aspect-summary-" + (++seq);
+		return reviewRepository.save(Review.of(target, id, "koreana", true, id, 60, 0,
+				Instant.parse("2026-11-01T00:00:00Z"), Instant.parse("2026-11-30T16:00:00Z")));
+	}
+}

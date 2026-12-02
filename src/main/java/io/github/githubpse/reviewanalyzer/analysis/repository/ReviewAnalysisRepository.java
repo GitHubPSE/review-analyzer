@@ -1,5 +1,7 @@
 package io.github.githubpse.reviewanalyzer.analysis.repository;
 
+import io.github.githubpse.reviewanalyzer.analysis.dto.AnalyzedReviewStats;
+import io.github.githubpse.reviewanalyzer.analysis.dto.AspectValueCount;
 import io.github.githubpse.reviewanalyzer.analysis.dto.PendingReview;
 import io.github.githubpse.reviewanalyzer.analysis.entity.ReviewAnalysis;
 import java.util.List;
@@ -32,4 +34,25 @@ public interface ReviewAnalysisRepository extends JpaRepository<ReviewAnalysis, 
 			)
 			""", nativeQuery = true)
 	long countPending(@Param("promptVersion") String promptVersion);
+
+	/** 게임 1개에서 이 버전으로 성공한 분석 수와 마지막 분석 시각 */
+	@Query("""
+			SELECT new io.github.githubpse.reviewanalyzer.analysis.dto.AnalyzedReviewStats(COUNT(a), MAX(a.analyzedAt))
+			FROM ReviewAnalysis a
+			WHERE a.review.game.id = :gameId AND a.promptVersion = :promptVersion
+			  AND a.status = io.github.githubpse.reviewanalyzer.analysis.entity.AnalysisStatus.SUCCESS
+			""")
+	AnalyzedReviewStats findStats(@Param("gameId") Long gameId, @Param("promptVersion") String promptVersion);
+
+	/** 게임 1개에서 이 버전으로 성공한 분석의 항목·값별 리뷰 수. 집계는 DB 에서 한다 */
+	@Query(value = """
+			SELECT s.aspect AS aspect, s.value AS value, COUNT(*) AS count
+			FROM review_aspect s
+			JOIN review_analysis a ON a.id = s.analysis_id
+			JOIN review r ON r.id = a.review_id
+			WHERE r.game_id = :gameId AND a.prompt_version = :promptVersion AND a.status = 'SUCCESS'
+			GROUP BY s.aspect, s.value
+			""", nativeQuery = true)
+	List<AspectValueCount> countAspectValues(@Param("gameId") Long gameId,
+			@Param("promptVersion") String promptVersion);
 }

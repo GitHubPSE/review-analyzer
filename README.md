@@ -15,7 +15,7 @@ review-analyzer/
 ├── src/                 # 백엔드: Java 21, Spring Boot 4.1, JPA, Flyway, PostgreSQL
 │   └── main/java/.../reviewanalyzer/
 │       ├── collect/     # Steam 수집 배치
-│       ├── analysis/    # LLM 항목 분석 배치 (Ollama)
+│       ├── analysis/    # LLM 항목 분석 배치 (Ollama), 분석 집계 API
 │       ├── catalog/     # 게임·가격 조회 API
 │       ├── review/      # 리뷰 조회 API, 보관 기간 정리
 │       └── global/      # 공통 응답·예외·설정
@@ -65,5 +65,6 @@ LLM 분석은 기본으로 꺼져 있습니다(`ANALYSIS_ENABLED=false`). 켜려
 | GET | `/api/games` | 현재 TOP 게임 목록 (순위순) |
 | GET | `/api/games/{id}` | 게임 상세, 최근 가격, 90일 가격 추이 |
 | GET | `/api/games/{id}/reviews?cursor=&size=` | 한국어 리뷰, 도움이 됨 많은 순. 다음 페이지는 `nextCursor` |
+| GET | `/api/games/{id}/aspects` | 항목별 리뷰 분석 집계 (언급 수·긍정 비율·등급, 난이도·분량은 가장 많은 값) |
 
 성공은 `{"success": true, "data": ...}`, 실패는 `{"code": ..., "message": ...}`입니다.
