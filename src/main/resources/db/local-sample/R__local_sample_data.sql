@@ -269,3 +269,71 @@ JOIN (VALUES
 '재밌어요. 근데 화가 많아집니다.',
      5000, 0, 240)
 ) AS v(app_id, review_id, language, positive, content, playtime, votes_up, days_ago) ON g.steam_app_id = v.app_id;
+
+-- LLM 항목 분석(지어낸 값). 프롬프트 버전은 Flyway placeholder 로 analysis.prompt-version 과 맞춘다(application.yml).
+-- 리뷰를 지우면 CASCADE 로 함께 지워지므로 위 DELETE 로 정리된다.
+--   ELDEN RING(28건): 등급이 여러 단계로 나오고, 일부 항목은 리뷰 부족
+--   Baldur's Gate 3(515건): 게임플레이는 언급 500건 이상이라 '압도적으로 긍정적'(가장 긴 라벨 확인용),
+--                            난이도는 1위 동점이라 리뷰 부족, 분량은 '김'
+--   Stardew Valley(4건): 전부 리뷰 부족
+--   Counter-Strike 2: 분석 없음 → "아직 분석된 리뷰가 없어요"
+-- '압도적' 라벨(언급 500건 이상)을 보려고 BG3 에 짧은 영어 리뷰 500건을 만든다. 리뷰 목록은 한국어만 보여 주므로 화면에는 안 나온다
+INSERT INTO review (game_id, steam_review_id, language, is_positive, content, playtime_at_review, votes_up, written_at, collected_at)
+SELECT g.id, 'sample-bg-gen-' || lpad(n::text, 3, '0'), 'english', true,
+       'Generated sample review number ' || n || '. Combat and party building are a lot of fun.',
+       600 + n, 0, now() - (n % 300 + 1) * interval '1 day', now()
+FROM game g CROSS JOIN generate_series(1, 500) AS n
+WHERE g.steam_app_id = 1086940;
+
+INSERT INTO review_analysis (review_id, model_name, prompt_version, status, analyzed_at)
+SELECT r.id, 'sample', '${analysisPromptVersion}', 'SUCCESS', now() - interval '6 hours'
+FROM review r JOIN game g ON g.id = r.game_id
+WHERE g.steam_app_id IN (1245620, 1086940, 413150);
+
+WITH ranked AS (
+    SELECT a.id, g.steam_app_id AS app_id, row_number() OVER (PARTITION BY g.id ORDER BY r.steam_review_id) AS rn
+    FROM review_analysis a
+    JOIN review r ON r.id = a.review_id
+    JOIN game g ON g.id = r.game_id
+    WHERE g.steam_app_id IN (1245620, 1086940, 413150) AND a.prompt_version = '${analysisPromptVersion}'
+      AND r.steam_review_id NOT LIKE 'sample-bg-gen-%'
+)
+INSERT INTO review_aspect (analysis_id, aspect, value)
+SELECT id, aspect, value FROM (
+    -- ELDEN RING
+    SELECT id, 'gameplay' AS aspect, CASE WHEN rn <= 18 THEN 'positive' ELSE 'negative' END AS value
+      FROM ranked WHERE app_id = 1245620 AND rn <= 22                       -- 18/22 = 81.8% → 긍정적
+    UNION ALL SELECT id, 'graphics', CASE WHEN rn <= 10 THEN 'positive' ELSE 'negative' END
+      FROM ranked WHERE app_id = 1245620 AND rn <= 11                       -- 90.9% → 긍정적
+    UNION ALL SELECT id, 'performance', CASE WHEN rn <= 4 THEN 'positive' ELSE 'negative' END
+      FROM ranked WHERE app_id = 1245620 AND rn <= 12                       -- 33.3% → 대체로 부정적
+    UNION ALL SELECT id, 'value', CASE WHEN rn <= 6 THEN 'positive' ELSE 'negative' END
+      FROM ranked WHERE app_id = 1245620 AND rn BETWEEN 1 AND 10            -- 60% → 복합적
+    UNION ALL SELECT id, 'story', 'positive'
+      FROM ranked WHERE app_id = 1245620 AND rn <= 6                        -- 6건 → 리뷰 부족
+    UNION ALL SELECT id, 'sound', 'positive'
+      FROM ranked WHERE app_id = 1245620 AND rn <= 3
+    UNION ALL SELECT id, 'difficulty', CASE WHEN rn <= 11 THEN 'hard' WHEN rn <= 13 THEN 'normal' ELSE 'easy' END
+      FROM ranked WHERE app_id = 1245620 AND rn <= 14                       -- 어려움 78.6%
+    UNION ALL SELECT id, 'length', CASE WHEN rn <= 8 THEN 'long' ELSE 'medium' END
+      FROM ranked WHERE app_id = 1245620 AND rn BETWEEN 1 AND 10            -- 김 80%
+    -- Baldur's Gate 3
+    UNION ALL SELECT id, 'gameplay', CASE WHEN rn <= 11 THEN 'positive' ELSE 'negative' END
+      FROM ranked WHERE app_id = 1086940 AND rn <= 12
+    UNION ALL SELECT id, 'story', 'positive'
+      FROM ranked WHERE app_id = 1086940 AND rn <= 11                       -- 100% → 긍정적
+    UNION ALL SELECT id, 'performance', CASE WHEN rn <= 3 THEN 'positive' ELSE 'negative' END
+      FROM ranked WHERE app_id = 1086940 AND rn <= 10                       -- 30% → 대체로 부정적
+    UNION ALL SELECT id, 'service', 'negative'
+      FROM ranked WHERE app_id = 1086940 AND rn <= 2
+    UNION ALL SELECT id, 'difficulty', CASE WHEN rn <= 5 THEN 'easy' ELSE 'normal' END
+      FROM ranked WHERE app_id = 1086940 AND rn <= 10                       -- 5:5 동점 → 리뷰 부족
+    UNION ALL SELECT id, 'length', 'long'
+      FROM ranked WHERE app_id = 1086940 AND rn <= 10                       -- 김 100%
+    UNION ALL SELECT a.id, 'gameplay', 'positive'                           -- 위 11/12 와 합쳐 511/512 = 99.8% → 압도적으로 긍정적
+      FROM review_analysis a JOIN review r ON r.id = a.review_id
+      WHERE r.steam_review_id LIKE 'sample-bg-gen-%' AND a.prompt_version = '${analysisPromptVersion}'
+    -- Stardew Valley
+    UNION ALL SELECT id, 'gameplay', 'positive'
+      FROM ranked WHERE app_id = 413150 AND rn <= 3
+) AS aspects;

@@ -49,7 +49,7 @@ function GameDetail({ gameId }: { gameId: number }) {
         <SteamRatingCard game={game} />
         <PriceCard game={game} />
       </div>
-      <AspectAnalysisSection />
+      <AspectAnalysisSection gameId={game.id} />
       <ReviewSection gameId={game.id} steamAppId={game.steamAppId} />
     </>
   )

@@ -113,3 +113,58 @@ export interface ReviewPage {
   nextCursor: string | null
   steamReviewsUrl: string
 }
+
+/** 평가형 분석 항목 키. analysis.dto.Aspect 의 RATING */
+export type RatingAspectKey = 'gameplay' | 'story' | 'graphics' | 'sound' | 'performance' | 'value' | 'service'
+
+/** 성향형 분석 항목 키(난이도·분량). analysis.dto.Aspect 의 DIFFICULTY, LENGTH */
+export type ScaleAspectKey = 'difficulty' | 'length'
+
+/** analysis.dto.AspectLabel. Steam 평가 단계 이름을 따르지만 경계는 서비스 기준이다 */
+export type AspectLabel =
+  | 'OVERWHELMINGLY_POSITIVE'
+  | 'VERY_POSITIVE'
+  | 'POSITIVE'
+  | 'MOSTLY_POSITIVE'
+  | 'MIXED'
+  | 'MOSTLY_NEGATIVE'
+  | 'NEGATIVE'
+  | 'VERY_NEGATIVE'
+  | 'OVERWHELMINGLY_NEGATIVE'
+
+/** analysis.dto.RatingAspectStat. 비율은 %(소수 1자리) */
+export interface RatingAspectStat {
+  mentionCount: number
+  /** 분석된 리뷰 중 이 항목을 언급한 비율 */
+  mentionRate: number
+  positiveCount: number
+  negativeCount: number
+  /** aspect-v4부터 0. 화면에서는 쓰지 않는다 */
+  mixedCount: number
+  /** 긍정 / (긍정 + 부정). 둘 다 0이면 0 */
+  positiveRate: number
+  /** 긍정 + 부정이 10건 미만이면 null */
+  label: AspectLabel | null
+}
+
+/** analysis.dto.ScaleAspectStat. 비율은 %(소수 1자리) */
+export interface ScaleAspectStat {
+  mentionCount: number
+  mentionRate: number
+  /** 값별 리뷰 수. 난이도는 easy/normal/hard, 분량은 short/medium/long */
+  counts: Record<string, number>
+  /** 가장 많은 값. 언급 10건 미만이거나 1위가 동점이면 null */
+  topValue: string | null
+  /** 언급 중 topValue 의 비율. topValue 가 null 이면 null */
+  topRate: number | null
+}
+
+/** analysis.dto.AspectSummaryResponse. 현재 프롬프트 버전의 성공한 분석만 집계한다 */
+export interface AspectSummary {
+  gameId: number
+  analyzedReviewCount: number
+  /** ISO 시각(UTC). 분석이 없으면 null */
+  lastAnalyzedAt: string | null
+  /** 9개 항목이 항상 모두 있다 */
+  aspects: Record<RatingAspectKey, RatingAspectStat> & Record<ScaleAspectKey, ScaleAspectStat>
+}

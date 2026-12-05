@@ -1,5 +1,5 @@
 import { api } from './client'
-import type { GameDetail, GameSummary, ReviewPage } from './types'
+import type { AspectSummary, GameDetail, GameSummary, ReviewPage } from './types'
 
 /** 리뷰 한 번에 받는 개수. 백엔드 기본값과 같다(최대 50) */
 export const REVIEW_PAGE_SIZE = 20
@@ -15,4 +15,9 @@ export function fetchGame(gameId: number, signal?: AbortSignal): Promise<GameDet
 /** 한국어 리뷰, 도움이 됨 많은 순. cursor를 주지 않으면 첫 페이지 */
 export function fetchReviews(gameId: number, cursor: string | undefined, signal?: AbortSignal): Promise<ReviewPage> {
   return api.get(`/api/games/${gameId}/reviews`, { cursor, size: REVIEW_PAGE_SIZE }, signal)
+}
+
+/** 항목별 리뷰 분석 집계. 분석이 없어도 200(analyzedReviewCount 0) */
+export function fetchAspectSummary(gameId: number, signal?: AbortSignal): Promise<AspectSummary> {
+  return api.get(`/api/games/${gameId}/aspects`, undefined, signal)
 }

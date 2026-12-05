@@ -8,6 +8,9 @@ spring:
   flyway:
     # 로컬은 화면 개발용 샘플 데이터만 둔다(Steam 을 부르지 않는다). 운영·테스트는 db/migration 만 읽는다
     locations: classpath:db/migration,classpath:db/local-sample
+    placeholders:
+      # 샘플 분석 데이터를 현재 프롬프트 버전으로 넣는다(버전을 올리면 다음 기동 때 다시 들어간다)
+      analysisPromptVersion: ${analysis.prompt-version}
 
 logging:
   level:
