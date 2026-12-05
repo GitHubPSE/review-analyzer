@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import io.github.githubpse.reviewanalyzer.TestcontainersConfiguration;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -15,13 +16,17 @@ import org.springframework.jdbc.core.JdbcTemplate;
  */
 @SpringBootTest(properties = {
 		"steam.collect.enabled=false",
-		"spring.flyway.locations=classpath:db/migration,classpath:db/local-sample"
+		"spring.flyway.locations=classpath:db/migration,classpath:db/local-sample",
+		"spring.flyway.placeholders.analysisPromptVersion=${analysis.prompt-version}"
 })
 @Import(TestcontainersConfiguration.class)
 class LocalSampleDataTest {
 
 	@Autowired
 	JdbcTemplate jdbc;
+
+	@Value("${analysis.prompt-version}")
+	String promptVersion;
 
 	@Test
 	void 게임_5개가_순위_1위부터_5위까지_들어간다() {
@@ -58,5 +63,17 @@ class LocalSampleDataTest {
 
 	private long count(String sql) {
 		return jdbc.queryForObject(sql, Long.class);
+	}
+
+	@Test
+	void 항목_분석_샘플이_현재_프롬프트_버전으로_들어간다() {
+		// 분석 있음(ELDEN RING, BG3, Stardew) / 분석 없음(CS2)
+		assertThat(count("""
+				SELECT COUNT(DISTINCT r.game_id) FROM review_analysis a JOIN review r ON r.id = a.review_id
+				WHERE a.prompt_version = '%s'""".formatted(promptVersion))).isEqualTo(3);
+		assertThat(count("""
+				SELECT COUNT(*) FROM review_analysis a JOIN review r ON r.id = a.review_id JOIN game g ON g.id = r.game_id
+				WHERE g.steam_app_id = 730""")).isZero();
+		assertThat(count("SELECT COUNT(*) FROM review_aspect WHERE aspect = 'gameplay'")).isEqualTo(537);
 	}
 }

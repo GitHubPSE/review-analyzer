@@ -1,12 +1,13 @@
 import { infiniteQueryOptions, queryOptions } from '@tanstack/react-query'
-import { fetchGame, fetchGames, fetchReviews } from './games'
+import { fetchAspectSummary, fetchGame, fetchGames, fetchReviews } from './games'
 
-/** 쿼리 키는 여기서만 만든다. 2단계 항목 분석도 gameKeys.detail(id) 아래에 붙인다 */
+/** 쿼리 키는 여기서만 만든다 */
 export const gameKeys = {
   all: ['games'] as const,
   list: () => [...gameKeys.all, 'list'] as const,
   detail: (gameId: number) => [...gameKeys.all, 'detail', gameId] as const,
   reviews: (gameId: number) => [...gameKeys.detail(gameId), 'reviews'] as const,
+  aspects: (gameId: number) => [...gameKeys.detail(gameId), 'aspects'] as const,
 }
 
 export const gamesQuery = () =>
@@ -28,4 +29,10 @@ export const reviewsQuery = (gameId: number) =>
     queryFn: ({ pageParam, signal }) => fetchReviews(gameId, pageParam, signal),
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
+  })
+
+export const aspectSummaryQuery = (gameId: number) =>
+  queryOptions({
+    queryKey: gameKeys.aspects(gameId),
+    queryFn: ({ signal }) => fetchAspectSummary(gameId, signal),
   })
