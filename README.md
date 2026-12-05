@@ -5,8 +5,25 @@
 Steam 리뷰를 항목별로 분석해 한국 게이머가 **"이 게임 나한테 맞을까?"**를 빠르게 판단하게 돕는 서비스입니다.
 
 - 매일 Steam 전 세계 동시접속 순위에서 유료 게임 TOP 50을 골라 정보·가격·리뷰(영어·한국어)를 수집합니다.
-- 로컬 LLM(Ollama)이 새벽 배치에서 리뷰를 게임플레이, 스토리, 그래픽, 사운드, 최적화, 가격 대비 가치, 운영·서비스(긍정/부정/혼합)와 난이도, 분량으로 분류합니다.
+- 로컬 LLM(Ollama)이 새벽 배치에서 리뷰를 게임플레이, 스토리, 그래픽, 사운드, 최적화, 가격 대비 가치, 운영·서비스(긍정/부정)와 난이도, 분량으로 분류합니다.
 - 게임 정보와 리뷰의 출처는 Steam입니다. Valve Corporation과 제휴하지 않은 비상업 프로젝트입니다.
+
+## 아키텍처
+
+```mermaid
+flowchart LR
+  steam[(Steam API)] -->|매일 수집| app[Spring Boot 앱]
+  app <-->|리뷰 항목 분석| ollama[Ollama<br/>로컬 LLM]
+  app <--> db[(PostgreSQL)]
+  web[웹 화면<br/>React · Vite] -->|조회 API| tunnel[Cloudflare Tunnel<br/>외부 공개, 선택]
+  tunnel --> app
+```
+
+설계 포인트
+
+- 리뷰 항목 분석은 로컬 LLM이 야간 배치로 합니다. 프롬프트는 마이그레이션처럼 버전으로 관리하고, 새 버전은 이전 결과와 비교해 검증한 뒤 교체합니다.
+- 야간 배치는 게임 하나, 분석 묶음 하나가 실패해도 나머지를 이어서 처리합니다. 실패한 분석 묶음은 반으로 나눠 다시 요청합니다.
+- 서버에 들어오는 포트를 열지 않고 Tunnel로만 공개합니다. 외부에 열리는 경로(조회 API와 health)는 테스트로 고정합니다.
 
 ## 구조
 
@@ -19,9 +36,9 @@ review-analyzer/
 │       ├── catalog/     # 게임·가격 조회 API
 │       ├── review/      # 리뷰 조회 API, 보관 기간 정리
 │       └── global/      # 공통 응답·예외·설정
-├── web/                 # 프론트엔드: Vite, React, TypeScript, TanStack Query, Tailwind, shadcn/ui
+├── web/                 # 프론트엔드: React, TypeScript, Vite, React Router, TanStack Query, Tailwind CSS, shadcn/ui
 ├── compose.yaml         # 로컬 개발용 PostgreSQL
-├── compose.prod.yaml    # 앱 + DB + 백업
+├── compose.prod.yaml    # 앱 + DB + 백업 (+ Tunnel, 선택)
 ├── Dockerfile
 └── deploy/backup.sh     # 매일 pg_dump
 ```
@@ -46,6 +63,7 @@ npm run dev                                                 # http://localhost:5
 ## Docker Compose 실행
 
 앱·DB·백업을 함께 띄우고 Steam에서 실제로 수집합니다. 저장소는 경로에 한글이 없는 곳에 둡니다.
+기본은 db·app·backup만 뜨고 Tunnel은 뜨지 않습니다. 앱은 `127.0.0.1:8080`에만 열립니다.
 
 ```bash
 cp .env.prod.example .env.prod          # DB_PASSWORD를 바꾼다
@@ -58,6 +76,12 @@ docker compose -f compose.prod.yaml --env-file .env.prod run --rm -e STEAM_COLLE
 
 LLM 분석은 기본으로 꺼져 있습니다(`ANALYSIS_ENABLED=false`). 켜려면 호스트에 Ollama와 모델이 있어야 합니다.
 
+외부에 공개하려면(Cloudflare Tunnel):
+
+1. Cloudflare 대시보드에서 터널을 만들고 Public Hostname의 서비스를 `http://app:8080`으로 지정합니다.
+2. `.env.prod`에 `COMPOSE_PROFILES=tunnel`과 터널 토큰 `CLOUDFLARE_TUNNEL_TOKEN`을 넣고 다시 `up -d`를 실행합니다. `cloudflared` 컨테이너가 함께 뜹니다.
+3. 다른 출처의 웹 화면에서 API를 부르려면 `APP_CORS_ALLOWED_ORIGINS`에 그 출처(예: `https://<웹 화면 도메인>`)를 넣습니다. 조회 API(GET)만 허용합니다.
+
 ## API
 
 | 메서드 | 경로 | 설명 |
@@ -68,3 +92,7 @@ LLM 분석은 기본으로 꺼져 있습니다(`ANALYSIS_ENABLED=false`). 켜려
 | GET | `/api/games/{id}/aspects` | 항목별 리뷰 분석 집계 (언급 수·긍정 비율·등급, 난이도·분량은 가장 많은 값) |
 
 성공은 `{"success": true, "data": ...}`, 실패는 `{"code": ..., "message": ...}`입니다.
+
+## 라이선스
+
+MIT

@@ -41,8 +41,9 @@ out/
 
 ### Env ###
 .env
-.env.*.local
-.env.prod
+.env.*
+!.env.example
+!.env.prod.example
 
 ### DB 백업 (compose.prod.yaml) ###
 backups/
