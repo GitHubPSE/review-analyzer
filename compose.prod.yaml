@@ -72,9 +72,11 @@ services:
     entrypoint: ["bash", "/backup.sh"]
     logging: *default-logging
 
-  # Cloudflare Tunnel. 서버에서 바깥으로 연결을 맺어 요청을 받으므로 호스트 포트를 열지 않는다.
+  # Cloudflare Tunnel(선택). 서버에서 바깥으로 연결을 맺어 요청을 받으므로 호스트 포트를 열지 않는다.
   # 공개 주소와 연결 대상(http://app:8080)은 Cloudflare 대시보드의 터널 설정에서 정한다.
+  # tunnel 프로필일 때만 뜬다: .env.prod 에 COMPOSE_PROFILES=tunnel 과 CLOUDFLARE_TUNNEL_TOKEN
   cloudflared:
+    profiles: [tunnel]
     # 재시작할 때 동작이 바뀌지 않게 버전을 고정한다. 올릴 때는 태그만 바꾸고 up -d
     image: cloudflare/cloudflared:2026.12.0
     restart: unless-stopped
@@ -83,7 +85,8 @@ services:
     command: tunnel --no-autoupdate run
     environment:
       # 명령 인자로 넘기면 프로세스 목록에 보이므로 환경변수로 넘긴다
-      TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN:?CLOUDFLARE_TUNNEL_TOKEN 필요}
+      # 비어 있어도 compose 는 멈추지 않는다(프로필이 꺼져 있으면 쓰지 않음). 켰는데 비면 cloudflared 가 실패한다
+      TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN:-}
     logging: *default-logging
 
 volumes:
