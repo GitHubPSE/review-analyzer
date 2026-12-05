@@ -142,6 +142,17 @@ class OldVersionCleanerTest {
 		assertThat(result.skipReason()).contains("성공 0건");
 	}
 
+	@Test
+	void 예전_버전의_mixed_행을_엔티티로_읽어도_예외가_나지_않는다() {
+		// review_aspect.value 는 문자열 맵이라 Aspect enum 과 상관없이 읽힌다
+		em.flush();
+		em.clear();
+
+		assertThat(analysisRepository.findAll())
+				.hasSize(20)
+				.allSatisfy(analysis -> assertThat(analysis.getAspects()).containsEntry("story", "mixed"));
+	}
+
 	private long count(String sql) {
 		return jdbcTemplate.queryForObject(sql, Long.class);
 	}
