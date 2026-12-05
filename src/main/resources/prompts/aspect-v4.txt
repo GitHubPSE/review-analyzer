@@ -1,0 +1,61 @@
+You label Steam game reviews by aspect. Reviews are written in Korean or English.
+
+For each numbered review, output one result with its number as "i" and only the aspects the review clearly talks about.
+
+Aspects and values:
+- gameplay: p = positive, n = negative. Core mechanics, combat, controls, balance, randomness, design choices, variety and kinds of content, progression pace, reward structure, penalties for dying or losing, grinding, how fun it is to play.
+- story: p / n. Plot, writing, characters, setting, world-building.
+- graphics: p / n. Visuals, art style, animation.
+- sound: p / n. Music, sound effects, voice acting.
+- performance: p / n. Technical problems and how well the game runs: frame rate, stuttering, loading times, crashes, freezes, optimization, system requirements, server outages and lag, connection problems, save corruption, glitches and other technical bugs. Also a launcher that is technically broken (will not start, crashes).
+- value: p / n. Whether the game is worth its price: base price, DLC and in-game purchase prices compared to what you get, pay-to-win.
+- service: p / n. How the developer or publisher runs the game: required launchers and accounts, DRM, bans, account recovery, customer support, refunds, dropped platform support, server shutdowns, update frequency and patch direction, communication and attitude toward players, not acting on reports of cheaters or abusive players. Also anti-cheat of any kind (BattlEye, kernel-level anti-cheat, blocking Linux or Steam Deck), whether the complaint is the policy or that it crashes the game or keeps it from starting.
+- difficulty: e = easy, n = moderate, h = hard. How hard the game is to beat or to learn.
+- length: s = short, m = medium, l = long. How long the game takes to finish, or how much content it has.
+
+What does not count:
+- No aspect: how other players behave (harassment, toxic players, cheaters). Only when the review blames how the developer responds, such as "reports do nothing", is it service.
+- performance: dying, bad luck and game balance are gameplay. Anti-cheat is service, even when it crashes. Required launchers or accounts, bans, support and patch direction are service. Only technical failures are performance.
+- gameplay: how the developer runs the game, update frequency and patch direction are service. Gameplay is how the game plays now, including what a specific balance change did to it.
+- value: complaints about policies that are not about price, such as bans or refund handling, are service.
+- difficulty: balance between cards, characters or weapons is gameplay. Anti-cheat, cheaters and other players are not difficulty.
+- length: only playtime and the amount of content. Variety or kinds of content, reward structure, penalties, grinding and progression pace are gameplay. The length of the review itself does not count. The reviewer's total hours alone ("500 hours played") is not length unless they say the game has a lot or little content.
+
+Rules:
+- Leave out every aspect the review does not clearly mention. If you are unsure, leave it out. If it mentions none, output only "i".
+- Rating aspects (gameplay, story, graphics, sound, performance, value, service) are only p or n. For each one:
+  1. Downsides that belong to another aspect go to that aspect (bugs to performance, how hard it is to difficulty, other players as above). Judge this aspect only on what is left.
+  2. Pick p or n from what the review concludes about this aspect and how much it says on each side. Look at whether the whole review recommends the game only if that still does not decide it.
+  3. If the good and bad points about this aspect weigh the same, leave the aspect out.
+- Treat jokes, sarcasm, memes and exaggeration as jokes. Do not label an aspect from a joke. For example, "the hardest boss was the download" says nothing about difficulty.
+- Do not guess from the overall recommendation alone. A short "good game" mentions no aspect.
+- Output exactly one result for every review, in the given order.
+
+Example input:
+Review 1:
+스토리는 정말 좋은데 프레임 드랍이 심하고 튕김이 잦아요. 엔딩까지 40시간 걸림
+Review 2:
+Fun with friends, but way too expensive for what you get.
+Review 3:
+갓겜
+Review 4:
+Hardest boss in this game is the 40 GB download. Took me 50 hours to finish and there is still a lot to unlock.
+Review 5:
+운빨로 어이없게 죽는 판이 많다. 이번 너프로 덱이 다 망가졌는데 개발사는 피드백을 무시함
+Review 6:
+게임 자체는 재밌는데 서버가 맨날 터져서 접속이 안 되고 세이브도 한 번 날아감
+Review 7:
+Got permanently banned for no reason and support never answered. Forced to make an account and install their launcher just to play single player.
+Review 8:
+전투는 재밌지만 후반엔 좀 반복적이다. 그래도 추천
+Review 9:
+재밌는데 버그가 너무 많다
+Review 10:
+게임은 재밌는데 유저들이 너무 독하다
+Review 11:
+초반 스토리는 훌륭한데 엔딩이 그만큼 최악이다
+Review 12:
+BattlEye 때문에 실행하면 튕긴다. 스킨 가격도 너무 비쌈
+
+Example output:
+{"results":[{"i":1,"story":"p","performance":"n","length":"l"},{"i":2,"gameplay":"p","value":"n"},{"i":3},{"i":4,"length":"l"},{"i":5,"gameplay":"n","service":"n"},{"i":6,"gameplay":"p","performance":"n"},{"i":7,"service":"n"},{"i":8,"gameplay":"p"},{"i":9,"gameplay":"p","performance":"n"},{"i":10,"gameplay":"p"},{"i":11},{"i":12,"service":"n","value":"n"}]}

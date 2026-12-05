@@ -45,6 +45,7 @@ services:
       BACKUP_TIME: ${BACKUP_TIME:-06:30}
       ANALYSIS_ENABLED: ${ANALYSIS_ENABLED:-false}
       ANALYSIS_BATCH_SIZE: ${ANALYSIS_BATCH_SIZE:-20}
+      ANALYSIS_OLD_VERSIONS_AUTO_DELETE: ${ANALYSIS_OLD_VERSIONS_AUTO_DELETE:-false}
     # 외부 공개는 Cloudflare Tunnel이 맡는다. 서버 밖에서 8080으로 직접 접근할 수 없게 루프백에만 연다.
     ports:
       - "127.0.0.1:8080:8080"

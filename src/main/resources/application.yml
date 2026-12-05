@@ -62,7 +62,7 @@ analysis:
   enabled: false                 # 운영은 ANALYSIS_ENABLED 로 켠다(application-prod.yml)
   base-url: http://localhost:11434
   model: qwen3.5:27b
-  prompt-version: aspect-v3      # src/main/resources/prompts/aspect-v3.txt. 프롬프트를 바꾸면 새 파일과 새 버전
+  prompt-version: aspect-v4      # src/main/resources/prompts/aspect-v4.txt. 프롬프트를 바꾸면 새 파일과 새 버전
   connect-timeout: 5s
   request-timeout: 5m            # 묶음 1회 응답 제한. 창이 끝나도 진행 중인 요청은 이 시간 안에 끝난다
   num-ctx: 16384                 # 요청마다 바뀌면 모델을 다시 올리므로 고정
@@ -83,3 +83,10 @@ analysis:
   manual:
     run-on-startup: false
     max-reviews: 100
+  # 예전 프롬프트 버전 분석 삭제. 현재 버전 미분석 0건·성공 1건 이상·실패율 max-failure-rate% 이하일 때만 지운다
+  # (review_aspect 는 CASCADE). 기본은 꺼짐. 운영 자동 삭제는 ANALYSIS_OLD_VERSIONS_AUTO_DELETE,
+  # 수동 한 번은 ANALYSIS_OLD_VERSIONS_DELETE_ON_STARTUP=true 로 앱을 따로 띄운다
+  old-versions:
+    auto-delete: false           # 분석 실행이 끝날 때마다 조건을 보고 삭제
+    delete-on-startup: false     # 기동 직후 한 번 조건을 보고 삭제(수동 실행)
+    max-failure-rate: 5          # 현재 버전 실패율 상한(%)

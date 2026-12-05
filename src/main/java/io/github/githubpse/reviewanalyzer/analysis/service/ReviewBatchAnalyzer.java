@@ -12,6 +12,7 @@ import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.TreeMap;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
@@ -70,6 +71,7 @@ public class ReviewBatchAnalyzer {
 			outcome.requests++;
 			AspectResponseParser.Parsed parsed = parser.parse(body, batch.size());
 			outcome.usage = outcome.usage.plus(parsed.usage());
+			parsed.ignoredMixed().forEach((aspect, count) -> outcome.ignoredMixed.merge(aspect, count, Integer::sum));
 			Map<Long, Map<String, String>> results = new LinkedHashMap<>();
 			for (int i = 0; i < batch.size(); i++) {
 				results.put(batch.get(i).getId(), parsed.aspects().get(i));
@@ -100,6 +102,7 @@ public class ReviewBatchAnalyzer {
 		int splits;
 		boolean stoppedByDeadline;
 		OllamaUsage usage = OllamaUsage.ZERO;
+		final Map<String, Integer> ignoredMixed = new TreeMap<>();
 
 		public int succeeded() {
 			return succeeded;
@@ -123,6 +126,11 @@ public class ReviewBatchAnalyzer {
 
 		public OllamaUsage usage() {
 			return usage;
+		}
+
+		/** 평가형에 mixed 가 와서 버린 항목 수(항목 키 → 건수) */
+		public Map<String, Integer> ignoredMixed() {
+			return ignoredMixed;
 		}
 	}
 }

@@ -19,6 +19,7 @@ class AspectResponseParserTest {
 	@Test
 	void 한_글자_값을_저장_값으로_바꾸고_언급하지_않은_항목은_넣지_않는다() {
 		AspectResponseParser.Parsed parsed = parser.parse(read("chat_response.json"), 3);
+		assertThat(parsed.ignoredMixed()).isEmpty();
 
 		assertThat(parsed.aspects()).containsExactly(
 				Map.of("story", "positive", "performance", "negative", "length", "long"),
@@ -32,10 +33,22 @@ class AspectResponseParserTest {
 
 	@Test
 	void 결과는_번호_순서대로_정리한다() {
-		String body = chatResponse("{\"results\":[{\"i\":2,\"sound\":\"m\"},{\"i\":1,\"graphics\":\"n\"}]}");
+		String body = chatResponse("{\"results\":[{\"i\":2,\"sound\":\"p\"},{\"i\":1,\"graphics\":\"n\"}]}");
 
 		assertThat(parser.parse(body, 2).aspects())
-				.containsExactly(Map.of("graphics", "negative"), Map.of("sound", "mixed"));
+				.containsExactly(Map.of("graphics", "negative"), Map.of("sound", "positive"));
+	}
+
+	@Test
+	void 평가형에_mixed가_오면_그_항목만_버리고_항목별로_센다() {
+		String body = chatResponse("""
+				{"results":[{"i":1,"story":"m","graphics":"p","length":"m"},{"i":2,"story":"m","service":"m"}]}""");
+
+		AspectResponseParser.Parsed parsed = parser.parse(body, 2);
+
+		// 분량(length)의 m 은 medium 이라 그대로 저장한다
+		assertThat(parsed.aspects()).containsExactly(Map.of("graphics", "positive", "length", "medium"), Map.of());
+		assertThat(parsed.ignoredMixed()).containsExactly(Map.entry("service", 1), Map.entry("story", 2));
 	}
 
 	@Test
