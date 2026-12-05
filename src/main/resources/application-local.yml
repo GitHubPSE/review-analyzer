@@ -12,6 +12,11 @@ spring:
       # 샘플 분석 데이터를 현재 프롬프트 버전으로 넣는다(버전을 올리면 다음 기동 때 다시 들어간다)
       analysisPromptVersion: ${analysis.prompt-version}
 
+app:
+  cors:
+    # Vite 개발 서버. 평소에는 프록시(/api)로 같은 출처라 필요 없지만 직접 부를 때를 위해 둔다
+    allowed-origins: http://localhost:5173
+
 logging:
   level:
     org.hibernate.SQL: debug
