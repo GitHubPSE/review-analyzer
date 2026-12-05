@@ -8,6 +8,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.TreeMap;
 import org.springframework.stereotype.Component;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
@@ -19,9 +20,15 @@ import tools.jackson.databind.json.JsonMapper;
  *
  * <p>하나라도 어긋나면 묶음 전체를 실패로 본다(AnalysisResponseException). 어느 리뷰가 문제인지
  * 알 수 없으므로, 묶음을 반으로 나눠 다시 요청하는 쪽(ReviewBatchAnalyzer)에 맡긴다.
+ *
+ * <p>예외: 평가형 항목에 예전 값 mixed(m)가 오면 그 항목만 버리고 나머지는 저장한다. 스키마가 p/n 만 허용하므로
+ * 스키마 강제가 어긋났을 때만 생긴다. "장단점이 비슷하면 넣지 않는다"는 규칙과 같은 결과라 실패로 보지 않는다.
  */
 @Component
 public class AspectResponseParser {
+
+	/** 평가형의 예전 mixed 값 */
+	private static final String MIXED_CODE = "m";
 
 	private final JsonMapper jsonMapper;
 
@@ -53,6 +60,7 @@ public class AspectResponseParser {
 			throw new AnalysisResponseException("결과 수 " + results.size() + "건, 묶음 " + size + "건");
 		}
 
+		Map<String, Integer> ignoredMixed = new TreeMap<>();
 		List<Map<String, String>> byIndex = new ArrayList<>();
 		for (int i = 0; i < size; i++) {
 			byIndex.add(null);
@@ -65,12 +73,12 @@ public class AspectResponseParser {
 			if (byIndex.get(index - 1) != null) {
 				throw new AnalysisResponseException("번호(i) 중복: " + index);
 			}
-			byIndex.set(index - 1, aspects(result));
+			byIndex.set(index - 1, aspects(result, ignoredMixed));
 		}
-		return new Parsed(byIndex, usage);
+		return new Parsed(byIndex, usage, ignoredMixed);
 	}
 
-	private Map<String, String> aspects(JsonNode result) {
+	private Map<String, String> aspects(JsonNode result, Map<String, Integer> ignoredMixed) {
 		Map<String, String> aspects = new HashMap<>();
 		for (Map.Entry<String, JsonNode> field : result.properties()) {
 			if (field.getKey().equals("i")) {
@@ -79,6 +87,10 @@ public class AspectResponseParser {
 			Aspect aspect = Aspect.fromKey(field.getKey())
 					.orElseThrow(() -> new AnalysisResponseException("모르는 항목: " + field.getKey()));
 			String code = field.getValue().isString() ? field.getValue().asString() : "";
+			if (aspect.isRating() && MIXED_CODE.equals(code)) {
+				ignoredMixed.merge(aspect.key(), 1, Integer::sum);
+				continue;
+			}
 			String value = aspect.decode(code)
 					.orElseThrow(() -> new AnalysisResponseException(
 							"정해지지 않은 값: " + aspect.key() + "=" + field.getValue()));
@@ -100,8 +112,9 @@ public class AspectResponseParser {
 
 	/**
 	 * @param aspects 묶음 순서대로 리뷰별 항목(언급한 항목만, 키 → 저장 값)
-	 * @param usage   처리량
+	 * @param usage        처리량
+	 * @param ignoredMixed 평가형에 mixed 가 와서 버린 항목 수(항목 키 → 건수)
 	 */
-	public record Parsed(List<Map<String, String>> aspects, OllamaUsage usage) {
+	public record Parsed(List<Map<String, String>> aspects, OllamaUsage usage, Map<String, Integer> ignoredMixed) {
 	}
 }

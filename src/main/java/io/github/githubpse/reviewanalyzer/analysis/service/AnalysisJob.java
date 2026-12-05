@@ -11,6 +11,9 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.TreeMap;
 import java.util.concurrent.locks.ReentrantLock;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
@@ -31,15 +34,17 @@ public class AnalysisJob {
 	private final ReviewAnalysisRepository analysisRepository;
 	private final ReviewBatchAnalyzer analyzer;
 	private final AspectPrompt prompt;
+	private final OldVersionCleaner oldVersionCleaner;
 	private final AnalysisProperties properties;
 	private final Clock clock;
 	private final ReentrantLock lock = new ReentrantLock();
 
 	public AnalysisJob(ReviewAnalysisRepository analysisRepository, ReviewBatchAnalyzer analyzer, AspectPrompt prompt,
-			AnalysisProperties properties, Clock clock) {
+			OldVersionCleaner oldVersionCleaner, AnalysisProperties properties, Clock clock) {
 		this.analysisRepository = analysisRepository;
 		this.analyzer = analyzer;
 		this.prompt = prompt;
+		this.oldVersionCleaner = oldVersionCleaner;
 		this.properties = properties;
 		this.clock = clock;
 	}
@@ -55,7 +60,28 @@ public class AnalysisJob {
 			return Result.skipped();
 		}
 		try {
-			return doRun(trigger, deadline, maxReviews);
+			Result result = doRun(trigger, deadline, maxReviews);
+			if (properties.oldVersions().autoDelete() && result.stopReason() != StopReason.ERROR) {
+				oldVersionCleaner.deleteIfComplete("자동");
+			}
+			return result;
+		} finally {
+			lock.unlock();
+		}
+	}
+
+	/**
+	 * 예전 프롬프트 버전 분석 삭제(수동 실행). 분석 중이면 건너뛴다. 조건은 OldVersionCleaner 가 본다.
+	 *
+	 * @return 건너뛰었으면 비어 있다
+	 */
+	public Optional<OldVersionCleaner.Result> deleteOldVersions(String trigger) {
+		if (!lock.tryLock()) {
+			log.warn("[analysis] 분석 중이라 예전 버전 삭제를 건너뜀 실행={}", trigger);
+			return Optional.empty();
+		}
+		try {
+			return Optional.of(oldVersionCleaner.deleteIfComplete(trigger));
 		} finally {
 			lock.unlock();
 		}
@@ -71,6 +97,7 @@ public class AnalysisJob {
 		int failed = 0;
 		int requests = 0;
 		OllamaUsage usage = OllamaUsage.ZERO;
+		Map<String, Integer> ignoredMixed = new TreeMap<>();
 		StopReason stop = StopReason.DONE;
 		loop:
 		while (succeeded + failed < maxReviews) {
@@ -93,6 +120,7 @@ public class AnalysisJob {
 				failed += outcome.failed();
 				requests += outcome.requests();
 				usage = usage.plus(outcome.usage());
+				outcome.ignoredMixed().forEach((aspect, count) -> ignoredMixed.merge(aspect, count, Integer::sum));
 				if (outcome.requests() > 0) {
 					logBatch(batch.size(), outcome, Duration.ofNanos(System.nanoTime() - batchStartedAt));
 				}
@@ -107,10 +135,10 @@ public class AnalysisJob {
 		}
 
 		long remaining = analysisRepository.countPending(version);
-		log.info("[analysis] 완료 실행={} 성공={} 실패={} 남음={} 요청={}회 입력={}토큰({}/s) 출력={}토큰({}/s) 중단사유={} 소요={}s",
+		log.info("[analysis] 완료 실행={} 성공={} 실패={} 남음={} 요청={}회 입력={}토큰({}/s) 출력={}토큰({}/s) 중단사유={} 소요={}s mixed 무시={}",
 				trigger, succeeded, failed, remaining, requests, usage.promptTokens(),
 				format(usage.promptTokensPerSecond()), usage.outputTokens(), format(usage.outputTokensPerSecond()),
-				stop.label, Duration.ofNanos(System.nanoTime() - startedAt).toSeconds());
+				stop.label, Duration.ofNanos(System.nanoTime() - startedAt).toSeconds(), formatIgnored(ignoredMixed));
 		return new Result(succeeded, failed, remaining, stop);
 	}
 
@@ -138,14 +166,23 @@ public class AnalysisJob {
 
 	private void logBatch(int size, ReviewBatchAnalyzer.Outcome outcome, Duration elapsed) {
 		OllamaUsage usage = outcome.usage();
-		log.info("[analysis] 묶음 {}건 성공={} 실패={} 요청={}회 나눔={}회 입력={}토큰({}/s) 출력={}토큰({}/s) 소요={}s",
+		log.info("[analysis] 묶음 {}건 성공={} 실패={} 요청={}회 나눔={}회 입력={}토큰({}/s) 출력={}토큰({}/s) 소요={}s mixed 무시={}",
 				size, outcome.succeeded(), outcome.failed(), outcome.requests(), outcome.splits(),
 				usage.promptTokens(), format(usage.promptTokensPerSecond()), usage.outputTokens(),
-				format(usage.outputTokensPerSecond()), elapsed.toMillis() / 1000.0);
+				format(usage.outputTokensPerSecond()), elapsed.toMillis() / 1000.0, formatIgnored(outcome.ignoredMixed()));
 		// num_ctx 를 넘은 입력은 Ollama 가 오류 없이 앞부분을 잘라 버린다. 앞부분 재사용으로 숫자가 작게 나올 수 있어 참고용이다
 		if (outcome.requests() > 0 && usage.promptTokens() / outcome.requests() > properties.numCtx() * 0.9) {
 			log.warn("[analysis] 입력 토큰이 num-ctx({})에 가까움. batch-max-chars 를 줄이세요", properties.numCtx());
 		}
+	}
+
+	/** 예: "3건 (service=2, story=1)", 없으면 "0건" */
+	static String formatIgnored(Map<String, Integer> ignoredMixed) {
+		int total = ignoredMixed.values().stream().mapToInt(Integer::intValue).sum();
+		if (total == 0) {
+			return "0건";
+		}
+		return total + "건 " + ignoredMixed.toString().replace('{', '(').replace('}', ')');
 	}
 
 	private static String format(double perSecond) {

@@ -67,6 +67,11 @@ public class AnalysisRunner {
 		analysisJob.run(window.start() + " 창", deadline(now, window), Integer.MAX_VALUE);
 	}
 
+	/** 예전 프롬프트 버전 분석 삭제(수동). analysis.enabled 와 상관없이 돈다 */
+	public void deleteOldVersions() {
+		analysisJob.deleteOldVersions("수동");
+	}
+
 	/** 시험 실행. analysis.enabled 와 상관없이 돈다 */
 	public void runManual() {
 		Instant deadline = clock.instant().plus(Duration.ofDays(1));

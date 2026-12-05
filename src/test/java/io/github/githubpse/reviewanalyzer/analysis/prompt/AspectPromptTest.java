@@ -16,8 +16,10 @@ class AspectPromptTest {
 	void 프롬프트_버전에_맞는_지시문_파일을_읽는다() {
 		AspectPrompt full = new AspectPrompt(properties(20, 10000, 3000));
 
-		assertThat(full.systemPrompt()).contains("gameplay", "difficulty: e = easy", "length: s = short",
-				"What does not count:", "service: p / n / m.", "server shutdowns");
+		assertThat(full.systemPrompt()).contains("gameplay: p = positive, n = negative.", "difficulty: e = easy",
+				"length: s = short", "What does not count:", "service: p / n.", "BattlEye",
+				"Rating aspects (gameplay, story, graphics, sound, performance, value, service) are only p or n.");
+		assertThat(full.systemPrompt()).doesNotContain("m = mixed", "p / n / m");
 	}
 
 	@Test
@@ -55,8 +57,8 @@ class AspectPromptTest {
 		assertThat(item.path("properties").path("i").path("maximum").asInt()).isEqualTo(3);
 		assertThat(item.path("required").toString()).isEqualTo("[\"i\"]");
 		assertThat(item.path("additionalProperties").asBoolean()).isFalse();
-		assertThat(item.path("properties").path("story").path("enum").toString()).isEqualTo("[\"p\",\"n\",\"m\"]");
-		assertThat(item.path("properties").path("service").path("enum").toString()).isEqualTo("[\"p\",\"n\",\"m\"]");
+		assertThat(item.path("properties").path("story").path("enum").toString()).isEqualTo("[\"p\",\"n\"]");
+		assertThat(item.path("properties").path("service").path("enum").toString()).isEqualTo("[\"p\",\"n\"]");
 		assertThat(item.path("properties").path("difficulty").path("enum").toString()).isEqualTo("[\"e\",\"n\",\"h\"]");
 		assertThat(item.path("properties").path("length").path("enum").toString()).isEqualTo("[\"s\",\"m\",\"l\"]");
 		assertThat(item.path("properties").size()).isEqualTo(10);   // i + 9개 항목

@@ -49,7 +49,7 @@ class AnalysisRunnerTest {
 		AnalysisProperties disabled = new AnalysisProperties(false, base.baseUrl(), base.model(), base.promptVersion(),
 				base.connectTimeout(), base.requestTimeout(), base.numCtx(), base.keepAlive(), base.batchSize(),
 				base.batchMaxChars(), base.reviewMaxChars(), base.windows(), base.backupTime(), base.backupDuration(),
-				base.manual());
+				base.manual(), base.oldVersions());
 		AnalysisRunner runner = new AnalysisRunner(job, disabled, clockAt("2026-11-29T16:07:00Z"));
 
 		runner.runAfterCollect();

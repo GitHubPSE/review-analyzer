@@ -115,6 +115,15 @@ class AnalysisPropertiesTest {
 		assertThat(properties.manual().maxReviews()).isEqualTo(100);
 	}
 
+	@Test
+	void 예전_버전_삭제_설정이_없으면_자동_수동_모두_꺼져_있다() {
+		AnalysisProperties properties = properties(20, 10000, 3000);
+
+		assertThat(properties.oldVersions().autoDelete()).isFalse();
+		assertThat(properties.oldVersions().deleteOnStartup()).isFalse();
+		assertThat(properties.oldVersions().maxFailureRate()).isEqualTo(5.0);
+	}
+
 	private static Window window(int startHour, int startMinute, int endHour, int endMinute, boolean afterCollect) {
 		return new Window(LocalTime.of(startHour, startMinute), LocalTime.of(endHour, endMinute), afterCollect);
 	}

@@ -28,12 +28,12 @@ import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 
-/** 현재 프롬프트 버전(aspect-v3)의 성공한 분석만, 이 게임 것만 센다 */
+/** 현재 프롬프트 버전(aspect-v4)의 성공한 분석만, 이 게임 것만 센다 */
 @RepositoryTest
 @Import({AspectSummaryQueryService.class, AspectSummaryQueryServiceTest.Config.class})
 class AspectSummaryQueryServiceTest {
 
-	static final String VERSION = "aspect-v3";
+	static final String VERSION = "aspect-v4";
 	static final Instant FIRST = Instant.parse("2026-11-30T16:30:00Z");
 	static final Instant LAST = Instant.parse("2026-11-30T18:10:00Z");
 
@@ -76,8 +76,9 @@ class AspectSummaryQueryServiceTest {
 
 		// 세지 않는 것: 실패, 다른 버전, 다른 게임
 		analysisRepository.save(ReviewAnalysis.failed(review(game), "m", VERSION, "형식 오류", LAST.plusSeconds(60)));
-		analysisRepository.save(ReviewAnalysis.success(review(game), "m", "aspect-v2",
-				Map.of("gameplay", "negative"), LAST.plusSeconds(60)));
+		// 운영의 v3 데이터처럼 mixed 값이 남은 예전 버전 행
+		analysisRepository.save(ReviewAnalysis.success(review(game), "m", "aspect-v3",
+				Map.of("gameplay", "negative", "story", "mixed", "service", "mixed"), LAST.plusSeconds(60)));
 		success(other, Map.of("gameplay", "negative"), LAST.plusSeconds(60));
 		em.flush();
 		em.clear();
@@ -99,8 +100,10 @@ class AspectSummaryQueryServiceTest {
 		assertThat(gameplay.positiveRate()).isEqualTo(66.7);
 		assertThat(gameplay.label()).isNull();
 
+		// 현재 버전에 남은 mixed 1건만 센다. v3 의 story·service mixed 는 쿼리에서 빠진다
 		RatingAspectStat story = (RatingAspectStat) summary.aspects().get("story");
 		assertThat(story.mixedCount()).isEqualTo(1);
+		assertThat(((RatingAspectStat) summary.aspects().get("service")).mentionCount()).isZero();
 
 		ScaleAspectStat difficulty = (ScaleAspectStat) summary.aspects().get("difficulty");
 		assertThat(difficulty.counts()).containsExactly(

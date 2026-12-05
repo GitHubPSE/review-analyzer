@@ -5,6 +5,7 @@ import java.util.Map;
 /**
  * 평가형 항목 집계. positiveRate 는 긍정 / (긍정 + 부정)이고 mixed 는 mixedCount 로만 센다.
  * 긍정 + 부정이 0이면 positiveRate 는 0, label 은 긍정 + 부정이 10 미만이면 null.
+ * aspect-v4 부터 평가형에 mixed 가 없어 mixedCount 는 0이다(응답 형식을 유지하려고 필드는 남긴다).
  */
 public record RatingAspectStat(
 		int mentionCount,

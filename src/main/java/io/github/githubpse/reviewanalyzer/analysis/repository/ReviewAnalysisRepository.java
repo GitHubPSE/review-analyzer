@@ -3,9 +3,11 @@ package io.github.githubpse.reviewanalyzer.analysis.repository;
 import io.github.githubpse.reviewanalyzer.analysis.dto.AnalyzedReviewStats;
 import io.github.githubpse.reviewanalyzer.analysis.dto.AspectValueCount;
 import io.github.githubpse.reviewanalyzer.analysis.dto.PendingReview;
+import io.github.githubpse.reviewanalyzer.analysis.entity.AnalysisStatus;
 import io.github.githubpse.reviewanalyzer.analysis.entity.ReviewAnalysis;
 import java.util.List;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -55,4 +57,11 @@ public interface ReviewAnalysisRepository extends JpaRepository<ReviewAnalysis, 
 			""", nativeQuery = true)
 	List<AspectValueCount> countAspectValues(@Param("gameId") Long gameId,
 			@Param("promptVersion") String promptVersion);
+
+	long countByPromptVersionAndStatus(String promptVersion, AnalysisStatus status);
+
+	/** 이 버전이 아닌 분석을 모두 지운다. review_aspect 는 ON DELETE CASCADE 로 함께 지워진다 */
+	@Modifying
+	@Query(value = "DELETE FROM review_analysis WHERE prompt_version <> :promptVersion", nativeQuery = true)
+	int deleteOtherVersions(@Param("promptVersion") String promptVersion);
 }

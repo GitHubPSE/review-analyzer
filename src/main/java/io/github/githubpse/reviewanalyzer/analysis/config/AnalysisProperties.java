@@ -24,6 +24,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  * @param backupTime     DB 백업 시각(compose.prod.yaml 의 BACKUP_TIME 과 같은 값)
  * @param backupDuration 백업에 걸리는 시간으로 잡는 여유. 이 구간과 창이 겹치면 기동에 실패한다
  * @param manual         시험 실행(분석만 한 번)
+ * @param oldVersions    예전 프롬프트 버전 분석 삭제. 기본은 꺼짐
  */
 @ConfigurationProperties("analysis")
 public record AnalysisProperties(
@@ -41,7 +42,8 @@ public record AnalysisProperties(
 		List<Window> windows,
 		LocalTime backupTime,
 		Duration backupDuration,
-		Manual manual) {
+		Manual manual,
+		OldVersions oldVersions) {
 
 	public AnalysisProperties {
 		require(baseUrl != null && !baseUrl.isBlank(), "analysis.base-url 이 필요합니다");
@@ -57,6 +59,7 @@ public record AnalysisProperties(
 		require(backupDuration != null && !backupDuration.isNegative(), "analysis.backup-duration 이 필요합니다");
 		windows = windows == null ? List.of() : List.copyOf(windows);
 		manual = manual == null ? new Manual(false, 100) : manual;
+		oldVersions = oldVersions == null ? new OldVersions(false, false, 5) : oldVersions;
 		validateWindows(windows, requestTimeout, backupTime, backupDuration);
 	}
 
@@ -141,6 +144,23 @@ public record AnalysisProperties(
 
 		public Manual {
 			require(maxReviews >= 1, "analysis.manual.max-reviews 는 1 이상이어야 합니다: " + maxReviews);
+		}
+	}
+
+	/**
+	 * 예전 프롬프트 버전 분석 삭제. 현재 버전 분석이 다 끝났을 때만 지운다:
+	 * 현재 버전 미분석 0건, 성공 1건 이상, 실패율(실패 / (성공 + 실패)) maxFailureRate% 이하.
+	 * review_aspect 는 ON DELETE CASCADE 로 함께 지워진다.
+	 *
+	 * @param autoDelete      true 면 분석 실행이 끝날 때마다 조건을 보고 지운다. 기본 false
+	 * @param deleteOnStartup true 면 기동 직후 한 번 조건을 보고 지운다(수동 실행). 기본 false
+	 * @param maxFailureRate  현재 버전 실패율 상한(%). 기본 5
+	 */
+	public record OldVersions(boolean autoDelete, boolean deleteOnStartup, double maxFailureRate) {
+
+		public OldVersions {
+			require(maxFailureRate >= 0 && maxFailureRate <= 100,
+					"analysis.old-versions.max-failure-rate 는 0~100 이어야 합니다: " + maxFailureRate);
 		}
 	}
 }
