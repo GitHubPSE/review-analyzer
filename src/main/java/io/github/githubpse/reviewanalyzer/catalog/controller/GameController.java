@@ -8,6 +8,7 @@ import java.util.List;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
@@ -20,9 +21,11 @@ public class GameController {
 		this.gameQueryService = gameQueryService;
 	}
 
+	/** includeFree 기본값 true: 처음 화면이 Steam 상점 "최고 인기" 화면과 같게 보이도록 무료 게임을 포함한다 */
 	@GetMapping
-	public ApiResponse<List<GameSummaryResponse>> getGames() {
-		return ApiResponse.success(gameQueryService.getGames());
+	public ApiResponse<List<GameSummaryResponse>> getGames(
+			@RequestParam(defaultValue = "true") boolean includeFree) {
+		return ApiResponse.success(gameQueryService.getGames(includeFree));
 	}
 
 	@GetMapping("/{gameId}")

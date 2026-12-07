@@ -42,13 +42,17 @@ import org.springframework.web.client.ResourceAccessException;
 
 /**
  * 실제 Steam 호출 없이 샘플 JSON 으로 수집 → 저장 흐름을 검증한다.
- * 기본 차트는 [1245620 엘든 링, 730 CS2], TOP 게임 수는 2개다. 차트 순위 동작은 아래쪽 테스트에서 따로 확인한다.
+ * 기본 상점 순위는 [1245620 엘든 링, 730 CS2], 유료 TOP 게임 수는 2개다. 순위 동작은 아래쪽 테스트에서 따로 확인한다.
+ * 순위 페이지는 3줄씩, 무료 게임은 2위 안만, 순위는 6위까지만 보도록 작게 잡는다.
  * 상한을 작게(도움이 됨 2) 잡아 샘플 3건 중 일부가 잘리는지도 확인한다.
  * 리뷰 품질 기준은 짧은 샘플 문장이 통과하도록 낮춰 두고, 품질 기준 테스트에서는 걸러질 리뷰를 따로 준다.
  */
 @SpringBootTest(properties = {
 		"steam.collect.enabled=false",
 		"steam.collect.top-games=2",
+		"steam.collect.free-max-rank=2",
+		"steam.collect.max-rank=6",
+		"steam.collect.page-size=3",
 		"steam.collect.excluded-app-ids=999777",   // application.yml 의 실제 제외 목록(431960)을 테스트 값으로 바꾼다
 		"steam.request-interval=0s",
 		"steam.collect.review.helpful-count=2",
@@ -95,8 +99,8 @@ class CollectJobTest {
 		gameRepository.deleteAllInBatch();
 		gameRepository.saveAll(List.of(Game.register(1245620L), Game.register(730L)));
 
-		// 기본값: 차트 [엘든 링, CS2] + 리뷰 없음 + 전체 언어 요약. 테스트마다 필요한 응답만 덮어쓴다.
-		givenChart(1245620L, 730L);
+		// 기본값: 상점 순위 [엘든 링, CS2] + 리뷰 없음 + 전체 언어 요약. 테스트마다 필요한 응답만 덮어쓴다.
+		givenStore(1245620L, 730L);
 		given(steamClient.fetchReviews(anyLong(), anyString(), any(), anyString(), anyInt()))
 				.willReturn(read("reviews_empty.json"));
 		given(steamClient.fetchReviewSummary(anyLong())).willReturn(read("review_summary_all.json"));
@@ -250,13 +254,32 @@ class CollectJobTest {
 		assertThat(gameRepository.findBySteamAppId(1245620L).orElseThrow().getLastSyncedAt()).isNull();
 	}
 
-	// ---- 무료 게임 제외 ----
+	// ---- 무료 게임 ----
 
 	@Test
-	void 무료_게임은_정보만_저장하고_리뷰를_받지_않으며_자리를_세지_않는다() {
-		givenChart(730L, 1245620L);
+	void 순위_안_무료_게임은_리뷰까지_받고_순위를_기록하지만_유료_자리는_세지_않는다() {
+		givenStore(730L, 1245620L);
 		givenCs2Free();
 		givenEldenRing();
+
+		CollectJob.Result result = collectJob.run();
+
+		assertThat(result).isEqualTo(new CollectJob.Result(2, 0, 0, 0, 0, false));
+		Game cs2 = gameRepository.findBySteamAppId(730L).orElseThrow();
+		assertThat(cs2.getFree()).isTrue();
+		assertThat(cs2.getStoreRank()).isEqualTo(1);
+		assertThat(cs2.getLastSyncedAt()).isEqualTo(NOW);
+		assertThat(priceHistoryRepository.findByGameIdOrderByCollectedDateDesc(cs2.getId())).isEmpty();
+		verify(steamClient).fetchReviews(eq(730L), eq("koreana"), eq(ReviewSort.HELPFUL), anyString(), anyInt());
+		verify(steamClient).fetchReviewSummary(730L);
+		assertThat(rankOf(1245620L)).isEqualTo(2);
+	}
+
+	@Test
+	void 순위_밖_무료_게임은_정보만_저장하고_순위를_기록하지_않으며_다음부터는_요청하지_않는다() {
+		givenStore(1245620L, 999777L, 730L);   // CS2 는 3위: 무료 범위(2위) 밖
+		givenEldenRing();
+		givenCs2Free();
 
 		CollectJob.Result result = collectJob.run();
 
@@ -264,17 +287,36 @@ class CollectJobTest {
 		Game cs2 = gameRepository.findBySteamAppId(730L).orElseThrow();
 		assertThat(cs2.getName()).isEqualTo("Counter-Strike 2");
 		assertThat(cs2.getFree()).isTrue();
-		assertThat(cs2.getChartRank()).isNull();
-		assertThat(cs2.getLastSyncedAt()).isNull();
-		assertThat(priceHistoryRepository.findByGameIdOrderByCollectedDateDesc(cs2.getId())).isEmpty();
+		assertThat(cs2.getStoreRank()).isNull();
 		verify(steamClient, never()).fetchReviews(eq(730L), anyString(), any(), anyString(), anyInt());
 		verify(steamClient, never()).fetchReviewSummary(730L);
-		assertThat(rankOf(1245620L)).isEqualTo(2);
+
+		assertThat(collectJob.run()).isEqualTo(new CollectJob.Result(1, 1, 0, 0, 0, false));
+		verify(steamClient, times(1)).fetchAppDetails(730L);
+	}
+
+	@Test
+	void 순위_밖에서_무료로_바뀐_게임은_순위에서_빠지고_순위밖_수집에서도_빠진다() {
+		givenStore(1245620L, 999777L, 730L);
+		givenEldenRing();
+		givenCs2();
+		collectJob.run();
+		assertThat(rankOf(730L)).isEqualTo(3);
+		givenCs2Free();
+
+		assertThat(collectJob.run()).isEqualTo(new CollectJob.Result(1, 1, 0, 0, 0, false));
+		assertThat(rankOf(730L)).isNull();
+		assertThat(gameRepository.findRanked()).extracting(Game::getSteamAppId).containsExactly(1245620L);
+
+		givenStore(1245620L);
+		assertThat(collectJob.run()).isEqualTo(new CollectJob.Result(1, 0, 0, 0, 0, false));
+		// 무료 게임은 받을 가격이 없으므로 순위에 없으면 요청하지 않는다
+		verify(steamClient, times(2)).fetchAppDetails(730L);
 	}
 
 	@Test
 	void 한국_가격이_없는_게임은_출시_전이든_아니든_자리를_세지_않는다() {
-		givenChart(1422450L, 1245620L, 730L);
+		givenStore(1422450L, 1245620L, 730L);
 		given(steamClient.fetchAppDetails(1422450L)).willReturn("""
 				{"1422450":{"success":true,"data":{"type":"game","name":"Deadlock","steam_appid":1422450,
 				"is_free":false,"release_date":{"coming_soon":true,"date":"발표 예정"}}}}
@@ -288,27 +330,10 @@ class CollectJobTest {
 		Game deadlock = gameRepository.findBySteamAppId(1422450L).orElseThrow();
 		assertThat(deadlock.getName()).isEqualTo("Deadlock");
 		assertThat(deadlock.getComingSoon()).isTrue();
-		assertThat(deadlock.getChartRank()).isNull();
+		assertThat(deadlock.getStoreRank()).isNull();
 		verify(steamClient, never()).fetchReviews(eq(1422450L), anyString(), any(), anyString(), anyInt());
 		assertThat(rankOf(1245620L)).isEqualTo(2);
 		assertThat(rankOf(730L)).isEqualTo(3);
-	}
-
-	@Test
-	void 순위에_있던_게임이_무료로_바뀌면_목록에서_빠지고_순위밖_수집에서도_빠진다() {
-		givenEldenRing();
-		givenCs2();
-		collectJob.run();
-		givenCs2Free();
-
-		assertThat(collectJob.run()).isEqualTo(new CollectJob.Result(1, 1, 0, 0, 0, false));
-		assertThat(rankOf(730L)).isNull();
-		assertThat(gameRepository.findRanked()).extracting(Game::getSteamAppId).containsExactly(1245620L);
-
-		givenChart(1245620L);
-		assertThat(collectJob.run()).isEqualTo(new CollectJob.Result(1, 0, 0, 0, 0, false));
-		// 무료 게임은 받을 가격이 없으므로 차트에 없으면 요청하지 않는다
-		verify(steamClient, times(2)).fetchAppDetails(730L);
 	}
 
 	@Test
@@ -327,11 +352,11 @@ class CollectJobTest {
 		assertThat(reviewRepository.count()).isZero();
 	}
 
-	// ---- 차트 순위 ----
+	// ---- 상점 순위 ----
 
 	@Test
-	void 차트_순서대로_비게임은_건너뛰고_목표_수만큼_게임을_수집하고_순위를_기록한다() {
-		givenChart(730L, 431960L, 1245620L, 570L);
+	void 상점_순서대로_비게임은_건너뛰고_유료_목표_수만큼_수집하고_순위를_기록한다() {
+		givenStore(730L, 431960L, 1245620L, 570L);
 		givenCs2();
 		given(steamClient.fetchAppDetails(431960L)).willReturn(read("appdetails_431960_application.json"));
 		givenEldenRing();
@@ -343,18 +368,66 @@ class CollectJobTest {
 		assertThat(rankOf(1245620L)).isEqualTo(3);
 		Game software = gameRepository.findBySteamAppId(431960L).orElseThrow();
 		assertThat(software.getAppType()).isEqualTo("application");
-		assertThat(software.getChartRank()).isNull();
+		assertThat(software.getStoreRank()).isNull();
 		Game eldenRing = gameRepository.findBySteamAppId(1245620L).orElseThrow();
-		assertThat(eldenRing.getChartPeakPlayers()).isEqualTo(3000);
-		assertThat(eldenRing.getChartRankedAt()).isEqualTo(NOW);
-		// 목표 2개를 채웠으므로 4위는 등록도, 요청도 하지 않는다
+		assertThat(eldenRing.getStoreRankedAt()).isEqualTo(NOW);
+		// 목표 2개를 채웠으므로 둘째 페이지(4위)는 요청하지 않는다
 		assertThat(gameRepository.findBySteamAppId(570L)).isEmpty();
 		verify(steamClient, never()).fetchAppDetails(570L);
+		verify(steamClient, never()).fetchTopSellers(3, 3);
+	}
+
+	@Test
+	void 유료가_목표_수만큼_찰_때까지_다음_페이지를_받는다() {
+		// 첫 페이지: 제외 앱, 비게임, 한국 상점에 없음 → 유료 0개라 둘째 페이지를 받는다
+		givenStore(999777L, 431960L, 2357570L, 1245620L, 730L);
+		given(steamClient.fetchAppDetails(431960L)).willReturn(read("appdetails_431960_application.json"));
+		givenNotInKoreanStore(2357570L);
+		givenEldenRing();
+		givenCs2();
+
+		CollectJob.Result result = collectJob.run();
+
+		assertThat(result).isEqualTo(new CollectJob.Result(2, 2, 0, 0, 0, false));
+		verify(steamClient).fetchTopSellers(3, 3);
+		assertThat(rankOf(1245620L)).isEqualTo(4);
+		assertThat(rankOf(730L)).isEqualTo(5);
+	}
+
+	@Test
+	void 순위는_최대_순위까지만_보고_그_아래는_요청하지_않는다() {
+		// 6위까지 제외 앱만 있으면 유료를 못 채워도 7위(셋째 페이지)는 요청하지 않는다
+		givenStore(999777L, 999777L, 999777L, 999777L, 999777L, 999777L, 1245620L);
+		givenEldenRing();
+
+		CollectJob.Result result = collectJob.run();
+
+		assertThat(result).isEqualTo(new CollectJob.Result(0, 0, 0, 0, 0, false));
+		verify(steamClient, never()).fetchTopSellers(6, 3);
+		verify(steamClient, never()).fetchAppDetails(1245620L);
+	}
+
+	@Test
+	void 둘째_페이지가_실패하면_순위_단계를_멈추고_순위는_그대로_두며_순위밖_수집은_한다() {
+		givenEldenRing();
+		givenCs2();
+		collectJob.run();   // 순위: 엘든 링 1위, CS2 2위
+		givenStore(999777L, 431960L, 2357570L, 1245620L, 730L);
+		given(steamClient.fetchAppDetails(431960L)).willReturn(read("appdetails_431960_application.json"));
+		givenNotInKoreanStore(2357570L);
+		given(steamClient.fetchTopSellers(3, 3)).willThrow(new ResourceAccessException("Read timed out"));
+
+		CollectJob.Result second = collectJob.run();
+
+		// 비게임·한국 상점에 없음 2개 건너뜀, 엘든 링·CS2 는 순위밖 정보·가격으로 수집
+		assertThat(second).isEqualTo(new CollectJob.Result(0, 2, 0, 2, 0, false));
+		assertThat(rankOf(1245620L)).isEqualTo(1);
+		assertThat(rankOf(730L)).isEqualTo(2);
 	}
 
 	@Test
 	void 수집에_실패한_게임도_자리를_차지해서_다음_순위를_끌어오지_않는다() {
-		givenChart(1245620L, 730L, 570L);
+		givenStore(1245620L, 730L, 570L);
 		given(steamClient.fetchAppDetails(1245620L)).willThrow(new ResourceAccessException("Read timed out"));
 		givenCs2();
 
@@ -371,13 +444,13 @@ class CollectJobTest {
 		givenEldenRing();
 		givenCs2();
 		collectJob.run();   // 순위: 엘든 링 1위, CS2 2위
-		givenChart(730L, 1245620L, 570L);
+		givenStore(730L, 1245620L, 570L);
 		given(steamClient.fetchAppDetails(730L)).willThrow(new SteamBlockedException("재시도 3회 뒤에도 차단 응답 status=429"));
 
 		CollectJob.Result second = collectJob.run();
 
 		assertThat(second).isEqualTo(new CollectJob.Result(0, 0, 1, 0, 0, true));
-		// 차트 다음 순위와 순위 밖 정보·가격 요청을 보내지 않는다(엘든 링은 첫 실행의 1번뿐)
+		// 다음 순위와 순위 밖 정보·가격 요청을 보내지 않는다(엘든 링은 첫 실행의 1번뿐)
 		verify(steamClient, times(1)).fetchAppDetails(1245620L);
 		verify(steamClient, never()).fetchAppDetails(570L);
 		assertThat(gameRepository.findBySteamAppId(570L)).isEmpty();
@@ -387,11 +460,11 @@ class CollectJobTest {
 	}
 
 	@Test
-	void 차트_요청이_차단되면_마지막_순위로_넘어가지_않고_멈춘다() {
+	void 상점_순위_요청이_차단되면_마지막_순위로_넘어가지_않고_멈춘다() {
 		givenEldenRing();
 		givenCs2();
 		collectJob.run();
-		given(steamClient.fetchMostPlayedGames()).willThrow(new SteamBlockedException("Retry-After 600s 가 상한보다 김"));
+		given(steamClient.fetchTopSellers(0, 3)).willThrow(new SteamBlockedException("Retry-After 600s 가 상한보다 김"));
 
 		CollectJob.Result second = collectJob.run();
 
@@ -406,14 +479,14 @@ class CollectJobTest {
 		givenEldenRing();
 		givenCs2();
 		collectJob.run();
-		givenChart(730L);
+		givenStore(730L);
 
 		CollectJob.Result second = collectJob.run();
 
 		assertThat(second).isEqualTo(new CollectJob.Result(1, 0, 0, 1, 0, false));
 		Game eldenRing = gameRepository.findBySteamAppId(1245620L).orElseThrow();
-		assertThat(eldenRing.getChartRank()).isNull();
-		assertThat(eldenRing.getChartRankedAt()).isEqualTo(NOW);
+		assertThat(eldenRing.getStoreRank()).isNull();
+		assertThat(eldenRing.getStoreRankedAt()).isEqualTo(NOW);
 		assertThat(rankOf(730L)).isEqualTo(1);
 		// 리뷰 요청은 첫 실행 때 한 번뿐이다
 		verify(steamClient, times(1)).fetchReviews(eq(1245620L), eq("english"), eq(ReviewSort.HELPFUL), anyString(), anyInt());
@@ -425,7 +498,7 @@ class CollectJobTest {
 		Game eldenRing = gameRepository.findBySteamAppId(1245620L).orElseThrow();
 		eldenRing.updateAppType("game");
 		gameRepository.save(eldenRing);
-		givenChart(730L);
+		givenStore(730L);
 		givenEldenRing();
 		givenCs2();
 
@@ -434,7 +507,7 @@ class CollectJobTest {
 		assertThat(result).isEqualTo(new CollectJob.Result(1, 0, 0, 1, 0, false));
 		Game saved = gameRepository.findBySteamAppId(1245620L).orElseThrow();
 		assertThat(saved.getName()).isEqualTo("ELDEN RING");
-		assertThat(saved.getChartRank()).isNull();
+		assertThat(saved.getStoreRank()).isNull();
 		assertThat(saved.getLastSyncedAt()).isNull();
 		assertThat(priceHistoryRepository.findByGameIdOrderByCollectedDateDesc(saved.getId()))
 				.singleElement()
@@ -445,13 +518,13 @@ class CollectJobTest {
 	}
 
 	@Test
-	void 차트_요청이_실패하면_마지막_순위로_수집하고_순위는_그대로_둔다() {
-		givenChart(730L, 431960L, 1245620L);
+	void 상점_순위_요청이_실패하면_마지막_순위로_수집하고_순위는_그대로_둔다() {
+		givenStore(730L, 431960L, 1245620L);
 		given(steamClient.fetchAppDetails(431960L)).willReturn(read("appdetails_431960_application.json"));
 		givenEldenRing();
 		givenCs2();
 		collectJob.run();
-		given(steamClient.fetchMostPlayedGames()).willThrow(new ResourceAccessException("Read timed out"));
+		given(steamClient.fetchTopSellers(0, 3)).willThrow(new ResourceAccessException("Read timed out"));
 
 		CollectJob.Result second = collectJob.run();
 
@@ -463,22 +536,22 @@ class CollectJobTest {
 	}
 
 	@Test
-	void 차트_형식이_바뀌어도_마지막_순위로_수집한다() {
+	void 상점_순위_형식이_바뀌어도_마지막_순위로_수집한다() {
 		givenEldenRing();
 		givenCs2();
 		collectJob.run();
-		given(steamClient.fetchMostPlayedGames()).willReturn("{\"response\":{}}");
+		given(steamClient.fetchTopSellers(0, 3)).willReturn("{\"success\":2}");
 
 		assertThat(collectJob.run()).isEqualTo(new CollectJob.Result(2, 0, 0, 0, 0, false));
 		assertThat(rankOf(1245620L)).isEqualTo(1);
 	}
 
 	@Test
-	void 차트도_마지막_순위도_없으면_순위_밖_게임의_정보와_가격만_수집한다() {
+	void 상점_순위도_마지막_순위도_없으면_순위_밖_게임의_정보와_가격만_수집한다() {
 		Game eldenRing = gameRepository.findBySteamAppId(1245620L).orElseThrow();
 		eldenRing.updateAppType("game");
 		gameRepository.save(eldenRing);
-		given(steamClient.fetchMostPlayedGames()).willThrow(new ResourceAccessException("Read timed out"));
+		given(steamClient.fetchTopSellers(0, 3)).willThrow(new ResourceAccessException("Read timed out"));
 		givenEldenRing();
 
 		assertThat(collectJob.run()).isEqualTo(new CollectJob.Result(0, 0, 0, 1, 0, false));
@@ -487,7 +560,7 @@ class CollectJobTest {
 
 	@Test
 	void 한국_상점에_없는_앱은_자리를_세지_않고_다음_순위로_채운다() {
-		givenChart(2357570L, 1245620L, 730L);
+		givenStore(2357570L, 1245620L, 730L);
 		givenNotInKoreanStore(2357570L);
 		givenEldenRing();
 		givenCs2();
@@ -506,9 +579,9 @@ class CollectJobTest {
 	void 이미_순위에_있던_앱이_한국_상점에_없으면_다음_실행에서_목록에서_빠진다() {
 		// A 적용 전에 Overwatch 가 실패한 채로 순위를 차지하고 있던 상황
 		Game overwatch = gameRepository.save(Game.register(2357570L));
-		overwatch.rankInChart(23, 23000, NOW);
+		overwatch.rankInStore(23, NOW);
 		gameRepository.save(overwatch);
-		givenChart(2357570L, 1245620L, 730L);
+		givenStore(2357570L, 1245620L, 730L);
 		givenNotInKoreanStore(2357570L);
 		givenEldenRing();
 		givenCs2();
@@ -521,7 +594,7 @@ class CollectJobTest {
 
 	@Test
 	void 설정의_제외_앱은_요청하지_않고_자리도_세지_않는다() {
-		givenChart(999777L, 1245620L, 730L);
+		givenStore(999777L, 1245620L, 730L);
 		givenEldenRing();
 		givenCs2();
 
@@ -537,9 +610,9 @@ class CollectJobTest {
 	void 이미_수집된_게임을_제외_목록에_넣으면_순위가_비워지고_정보와_가격도_받지_않는다() {
 		Game excluded = gameRepository.save(Game.register(999777L));
 		excluded.updateAppType("game");
-		excluded.rankInChart(1, 1000, NOW);
+		excluded.rankInStore(1, NOW);
 		gameRepository.save(excluded);
-		givenChart(999777L, 1245620L, 730L);
+		givenStore(999777L, 1245620L, 730L);
 		givenEldenRing();
 		givenCs2();
 
@@ -595,21 +668,22 @@ class CollectJobTest {
 				|| column.contains("steam_id"));
 	}
 
-	/** 주어진 순서대로 1위부터 순위를 매긴 차트. 최고 동시접속자 수는 순위 x 1000 */
-	private void givenChart(long... appIds) {
-		StringBuilder ranks = new StringBuilder();
-		for (int i = 0; i < appIds.length; i++) {
-			if (i > 0) {
-				ranks.append(',');
+	/** 주어진 순서대로 1위부터 상점 순위를 매긴다. page-size(3)줄씩 나눠 페이지마다 응답을 정한다 */
+	private void givenStore(long... appIds) {
+		int pageSize = 3;
+		for (int start = 0; start < appIds.length; start += pageSize) {
+			StringBuilder rows = new StringBuilder();
+			for (int i = start; i < Math.min(start + pageSize, appIds.length); i++) {
+				rows.append("<a href=\\\"https://store/app/%d/\\\" data-ds-appid=\\\"%d\\\" class=\\\"search_result_row\\\"></a>"
+						.formatted(appIds[i], appIds[i]));
 			}
-			ranks.append("{\"rank\":%d,\"appid\":%d,\"last_week_rank\":%d,\"peak_in_game\":%d}"
-					.formatted(i + 1, appIds[i], i + 1, (i + 1) * 1000));
+			given(steamClient.fetchTopSellers(start, pageSize)).willReturn(
+					"{\"success\":1,\"results_html\":\"%s\",\"total_count\":%d}".formatted(rows, appIds.length));
 		}
-		given(steamClient.fetchMostPlayedGames()).willReturn("{\"response\":{\"rollup_date\":1795737600,\"ranks\":[" + ranks + "]}}");
 	}
 
 	private Integer rankOf(long steamAppId) {
-		return gameRepository.findBySteamAppId(steamAppId).orElseThrow().getChartRank();
+		return gameRepository.findBySteamAppId(steamAppId).orElseThrow().getStoreRank();
 	}
 
 	private void givenEldenRing() {
@@ -622,7 +696,7 @@ class CollectJobTest {
 		given(steamClient.fetchAppDetails(appId)).willReturn("{\"%d\":{\"success\":false}}".formatted(appId));
 	}
 
-	/** 테스트용으로 CS2 를 유료 게임으로 가정한 응답. 무료 게임은 TOP 에서 빠지므로 대부분의 테스트는 이쪽을 쓴다 */
+	/** 테스트용으로 CS2 를 유료 게임으로 가정한 응답. 무료 게임은 유료 자리를 세지 않으므로 대부분의 테스트는 이쪽을 쓴다 */
 	private void givenCs2() {
 		given(steamClient.fetchAppDetails(730L)).willReturn(read("appdetails_730_paid.json"));
 	}

@@ -54,22 +54,23 @@ class GameQueryServiceTest {
 	EntityManager em;
 
 	@Test
-	void 목록은_현재_순위에_든_게임만_순위순으로_보여주고_수집_중_게임도_포함한다() {
+	void 유료만_보는_목록은_순위에_든_유료_게임을_상점_순위순으로_보여주고_1부터_다시_매긴다() {
 		Game collecting = gameRepository.save(ranked(Game.register(999_301L), 5));
 		Game zelda = ranked(readyGame(999_302L, "Zelda", false), 3);
 		Game apex = ranked(readyGame(999_303L, "apex", false), 1);
 		readyGame(999_304L, "Dropped", false);   // 순위 밖: 목록에서 빠진다
+		ranked(readyGame(999_308L, "Free", true), 2);   // 무료: 유료만 보는 목록에서 빠진다
 		priceHistoryRepository.save(GamePriceHistory.of(zelda, "KRW", 6480000L, 3240000L, 50, LocalDate.of(2026, 11, 14)));
 		priceHistoryRepository.save(GamePriceHistory.of(zelda, "KRW", 6480000L, 6480000L, 0, LocalDate.of(2026, 11, 15)));
 		flushAndClear();
 
-		List<GameSummaryResponse> games = service.getGames().stream()
-				.filter(g -> Set.of(999_301L, 999_302L, 999_303L, 999_304L).contains(g.steamAppId()))
+		List<GameSummaryResponse> games = service.getGames(false).stream()
+				.filter(g -> Set.of(999_301L, 999_302L, 999_303L, 999_304L, 999_308L).contains(g.steamAppId()))
 				.toList();
 
 		assertThat(games).extracting(GameSummaryResponse::name).containsExactly("apex", "Zelda", null);
-		assertThat(games).extracting(GameSummaryResponse::chartRank).containsExactly(1, 3, 5);
-		// 목록 안 순위는 Steam 순위의 빈 번호(2, 4)를 건너뛰지 않고 1위부터 센다
+		assertThat(games).extracting(GameSummaryResponse::storeRank).containsExactly(1, 3, 5);
+		// 화면 순위는 상점 순위의 빈 번호(2, 4)를 건너뛰지 않고 1위부터 센다
 		assertThat(games).extracting(GameSummaryResponse::rank).containsExactly(1, 2, 3);
 		assertThat(games.get(2).status()).isEqualTo(GameStatus.COLLECTING);
 		assertThat(games.get(2).id()).isEqualTo(collecting.getId());
@@ -80,17 +81,29 @@ class GameQueryServiceTest {
 	}
 
 	@Test
-	void 상세의_순위는_목록_안_순위와_같다() {
-		ranked(readyGame(999_306L, "First", false), 4);
-		Game second = ranked(readyGame(999_307L, "Second", false), 9);
+	void 무료_포함_목록은_상점_순위_100위_안의_유료와_무료를_보여주고_상점_순위를_그대로_쓴다() {
+		ranked(readyGame(999_351L, "Paid", false), 4);
+		ranked(readyGame(999_352L, "Free", true), 2);
+		ranked(readyGame(999_353L, "Paid Beyond", false), 120);   // 유료 TOP 안이지만 상점 순위 100위 밖
 		flushAndClear();
 
-		GameDetailResponse detail = service.getGame(second.getId());
-		int listRank = service.getGames().stream()
-				.filter(g -> g.id().equals(second.getId())).findFirst().orElseThrow().rank();
+		List<GameSummaryResponse> games = service.getGames(true).stream()
+				.filter(g -> Set.of(999_351L, 999_352L, 999_353L).contains(g.steamAppId()))
+				.toList();
 
-		assertThat(detail.chartRank()).isEqualTo(9);
-		assertThat(detail.rank()).isEqualTo(listRank);
+		assertThat(games).extracting(GameSummaryResponse::name).containsExactly("Free", "Paid");
+		assertThat(games).extracting(GameSummaryResponse::rank).containsExactly(2, 4);
+		assertThat(games).extracting(GameSummaryResponse::storeRank).containsExactly(2, 4);
+		assertThat(service.getGames(false)).extracting(GameSummaryResponse::steamAppId)
+				.contains(999_351L, 999_353L).doesNotContain(999_352L);
+	}
+
+	@Test
+	void 상세는_상점_순위를_준다() {
+		Game game = ranked(readyGame(999_307L, "Second", false), 9);
+		flushAndClear();
+
+		assertThat(service.getGame(game.getId()).storeRank()).isEqualTo(9);
 	}
 
 	@Test
@@ -101,8 +114,7 @@ class GameQueryServiceTest {
 		GameDetailResponse detail = service.getGame(dropped.getId());
 
 		assertThat(detail.name()).isEqualTo("Hollow Knight");
-		assertThat(detail.chartRank()).isNull();
-		assertThat(detail.rank()).isNull();
+		assertThat(detail.storeRank()).isNull();
 	}
 
 	@Test
@@ -143,7 +155,7 @@ class GameQueryServiceTest {
 		flushAndClear();
 
 		GameDetailResponse detail = service.getGame(game.getId());
-		GameSummaryResponse summary = service.getGames().stream()
+		GameSummaryResponse summary = service.getGames(true).stream()
 				.filter(g -> g.id().equals(game.getId())).findFirst().orElseThrow();
 
 		assertThat(detail.price()).isNull();
@@ -171,7 +183,8 @@ class GameQueryServiceTest {
 		gameRepository.save(dlc);
 		flushAndClear();
 
-		assertThat(service.getGames()).extracting(GameSummaryResponse::steamAppId).doesNotContain(999_341L);
+		assertThat(service.getGames(true)).extracting(GameSummaryResponse::steamAppId).doesNotContain(999_341L);
+		assertThat(service.getGames(false)).extracting(GameSummaryResponse::steamAppId).doesNotContain(999_341L);
 		assertThatThrownBy(() -> service.getGame(dlc.getId())).isInstanceOf(GameNotFoundException.class);
 	}
 
@@ -189,7 +202,7 @@ class GameQueryServiceTest {
 	}
 
 	private Game ranked(Game game, int rank) {
-		game.rankInChart(rank, rank * 1000, NOW);
+		game.rankInStore(rank, NOW);
 		return gameRepository.save(game);
 	}
 

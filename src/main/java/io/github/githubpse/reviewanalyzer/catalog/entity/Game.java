@@ -69,14 +69,14 @@ public class Game extends BaseTimeEntity {
 	/** "도움이 됨 순" 리뷰를 마지막으로 수집한 시각. null 이면 아직 수집한 적 없음. */
 	private Instant helpfulReviewsSyncedAt;
 
-	/** 현재 TOP N 에 든 게임의 Steam 최고 동시접속자 차트 순위. 순위 밖이면 null. */
-	private Integer chartRank;
+	/**
+	 * 현재 수집 대상에 든 게임의 Steam 상점 한국 "최고 인기" 순위(상점 화면 번호 그대로). 대상 밖이면 null.
+	 * 유료 게임은 유료 TOP N 안, 무료 게임은 전체 순위 free-max-rank 위 안일 때만 값이 있다.
+	 */
+	private Integer storeRank;
 
-	/** 차트의 최고 동시접속자 수. 순위 밖이면 null. */
-	private Integer chartPeakPlayers;
-
-	/** 마지막으로 TOP N 에 포함된 시각. 순위 밖으로 밀려나도 남긴다. */
-	private Instant chartRankedAt;
+	/** 마지막으로 수집 대상 순위에 든 시각. 순위 밖으로 밀려나도 남긴다. */
+	private Instant storeRankedAt;
 
 	private Game(Long steamAppId) {
 		this.steamAppId = Objects.requireNonNull(steamAppId, "steamAppId must not be null");
@@ -125,20 +125,18 @@ public class Game extends BaseTimeEntity {
 		this.helpfulReviewsSyncedAt = Objects.requireNonNull(syncedAt, "syncedAt must not be null");
 	}
 
-	/** 오늘 TOP N 에 들었다. */
-	public void rankInChart(int rank, int peakPlayers, Instant rankedAt) {
-		this.chartRank = rank;
-		this.chartPeakPlayers = peakPlayers;
-		this.chartRankedAt = Objects.requireNonNull(rankedAt, "rankedAt must not be null");
+	/** 오늘 수집 대상 순위에 들었다. */
+	public void rankInStore(int rank, Instant rankedAt) {
+		this.storeRank = rank;
+		this.storeRankedAt = Objects.requireNonNull(rankedAt, "rankedAt must not be null");
 	}
 
-	/** TOP N 밖으로 밀려났다. 마지막으로 순위에 든 시각(chartRankedAt)은 남긴다. */
-	public void dropFromChart() {
-		this.chartRank = null;
-		this.chartPeakPlayers = null;
+	/** 수집 대상 순위 밖으로 밀려났다. 마지막으로 순위에 든 시각(storeRankedAt)은 남긴다. */
+	public void dropFromStoreRanking() {
+		this.storeRank = null;
 	}
 
-	public boolean isInChart() {
-		return chartRank != null;
+	public boolean isRanked() {
+		return storeRank != null;
 	}
 }

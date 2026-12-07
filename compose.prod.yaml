@@ -40,7 +40,7 @@ services:
       DB_NAME: ${DB_NAME}
       DB_USER: ${DB_USER}
       DB_PASSWORD: ${DB_PASSWORD}
-      STEAM_COLLECT_TOP_GAMES: ${STEAM_COLLECT_TOP_GAMES:-50}
+      STEAM_COLLECT_TOP_GAMES: ${STEAM_COLLECT_TOP_GAMES:-100}
       # 분석 창이 백업 시각과 겹치지 않는지 기동할 때 검사하려고 backup 과 같은 값을 넘긴다
       BACKUP_TIME: ${BACKUP_TIME:-06:30}
       ANALYSIS_ENABLED: ${ANALYSIS_ENABLED:-false}

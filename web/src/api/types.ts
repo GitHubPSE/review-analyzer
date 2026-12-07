@@ -44,14 +44,12 @@ export interface GameSummary {
   reviewScore: number | null
   reviewScoreLabel: string | null
   totalReviews: number | null
-  /** 목록 안 순위(1위부터, 무료·비게임 등을 뺀 순서). 화면에는 이 값을 보여 준다. 현재 TOP 밖이면 null */
+  /** 화면에 보여 줄 순위. 무료 포함 목록이면 storeRank 와 같고, 유료만 보는 목록이면 1부터 다시 매긴다 */
   rank: number | null
-  /** Steam 최고 동시접속자 차트(전 세계) 원래 순위. 뺀 앱 때문에 번호가 건너뛴다 */
-  chartRank: number | null
-  /** 차트의 최고 동시접속자 수 */
-  chartPeakPlayers: number | null
+  /** Steam 상점(한국) "최고 인기" 순위. 상점 화면 번호 그대로라 뺀 줄 때문에 건너뛸 수 있다 */
+  storeRank: number | null
   /** 순위를 반영한 시각(ISO, UTC). 목록 제목 옆 "기준 날짜" */
-  chartRankedAt: string | null
+  storeRankedAt: string | null
   /** 무료 게임이거나 가격 이력이 없으면 null */
   price: Price | null
 }
@@ -79,12 +77,8 @@ export interface GameDetail {
   totalReviews: number | null
   /** ISO-8601 시각(UTC) */
   lastSyncedAt: string | null
-  /** 목록 안 순위(1위부터, 무료·비게임 등을 뺀 순서). 화면에는 이 값을 보여 준다. 현재 TOP 밖이면 null */
-  rank: number | null
-  /** Steam 최고 동시접속자 차트(전 세계) 원래 순위. 뺀 앱 때문에 번호가 건너뛴다 */
-  chartRank: number | null
-  /** 차트의 최고 동시접속자 수 */
-  chartPeakPlayers: number | null
+  /** Steam 상점(한국) "최고 인기" 순위. 현재 수집 대상 순위 밖이면 null */
+  storeRank: number | null
   storeUrl: string
   price: Price | null
   /** 최근 90일 일별 가격, 날짜 오름차순. 무료 게임이면 비어 있다 */

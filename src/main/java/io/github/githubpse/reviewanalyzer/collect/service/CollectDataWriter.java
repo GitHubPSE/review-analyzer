@@ -68,28 +68,28 @@ public class CollectDataWriter {
 	}
 
 	/**
-	 * 오늘 TOP N 으로 고른 게임에 순위를 기록하고, 그 밖의 게임은 순위를 비운다.
+	 * 오늘 고른 게임(유료 TOP N + 순위 안 무료)에 상점 순위를 기록하고, 그 밖의 게임은 순위를 비운다.
 	 * 목록 API 가 순위로 대상을 고르므로 한 트랜잭션에서 바꾼다.
 	 */
 	@Transactional
-	public void updateChartRanks(List<RankedGame> ranked, Instant rankedAt) {
+	public void updateStoreRanks(List<RankedGame> ranked, Instant rankedAt) {
 		Map<Long, RankedGame> byGameId = new LinkedHashMap<>();
 		ranked.forEach(r -> byGameId.put(r.gameId(), r));
 
 		for (Game game : gameRepository.findRanked()) {
 			if (!byGameId.containsKey(game.getId())) {
-				game.dropFromChart();
+				game.dropFromStoreRanking();
 			}
 		}
 		for (RankedGame r : byGameId.values()) {
 			Game game = gameRepository.findById(r.gameId())
 					.orElseThrow(() -> new IllegalStateException("game not found: " + r.gameId()));
-			game.rankInChart(r.rank(), r.peakPlayers(), rankedAt);
+			game.rankInStore(r.rank(), rankedAt);
 		}
 	}
 
-	/** 순위를 기록할 게임. rank 는 Steam 차트 순위(비게임 앱 포함 순위라 건너뛰는 번호가 있을 수 있다). */
-	public record RankedGame(Long gameId, int rank, int peakPlayers) {
+	/** 순위를 기록할 게임. rank 는 상점 순위(묶음 상품·비게임 줄도 세므로 건너뛰는 번호가 있을 수 있다). */
+	public record RankedGame(Long gameId, int rank) {
 	}
 
 	/**

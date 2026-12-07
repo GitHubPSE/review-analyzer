@@ -2,6 +2,7 @@ package io.github.githubpse.reviewanalyzer.catalog.controller;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.verify;
 
 import io.github.githubpse.reviewanalyzer.catalog.dto.GameDetailResponse;
 import io.github.githubpse.reviewanalyzer.catalog.dto.GameStatus;
@@ -32,11 +33,11 @@ class GameControllerTest {
 
 	@Test
 	void 게임_목록을_공통_응답_형식으로_반환한다() {
-		given(gameQueryService.getGames()).willReturn(List.of(
+		given(gameQueryService.getGames(true)).willReturn(List.of(
 				new GameSummaryResponse(1L, 1245620L, GameStatus.READY, "ELDEN RING", "https://img", false,
-						true, false, 8, "매우 긍정적", 1000, 1, 62, 31000, Instant.parse("2026-11-27T16:00:00Z"), price),
+						true, false, 8, "매우 긍정적", 1000, 62, 62, Instant.parse("2026-11-27T16:00:00Z"), price),
 				new GameSummaryResponse(2L, 999L, GameStatus.COLLECTING, null, null, null,
-						null, null, null, null, null, null, null, null, null, null)));
+						null, null, null, null, null, null, null, null, null)));
 
 		assertThat(mvc.get().uri("/api/games"))
 				.hasStatusOk()
@@ -46,19 +47,30 @@ class GameControllerTest {
 					json.assertThat().extractingPath("$.data[0].status").isEqualTo("READY");
 					json.assertThat().extractingPath("$.data[0].reviewScoreLabel").isEqualTo("매우 긍정적");
 					json.assertThat().extractingPath("$.data[0].price.finalPrice").isEqualTo(45360);
-					json.assertThat().extractingPath("$.data[0].rank").isEqualTo(1);
-					json.assertThat().extractingPath("$.data[0].chartRank").isEqualTo(62);
-					json.assertThat().extractingPath("$.data[0].chartRankedAt").isEqualTo("2026-11-27T16:00:00Z");
+					json.assertThat().extractingPath("$.data[0].rank").isEqualTo(62);
+					json.assertThat().extractingPath("$.data[0].storeRank").isEqualTo(62);
+					json.assertThat().extractingPath("$.data[0].storeRankedAt").isEqualTo("2026-11-27T16:00:00Z");
 					json.assertThat().extractingPath("$.data[1].status").isEqualTo("COLLECTING");
 					json.assertThat().extractingPath("$.data[1].name").isNull();
 				});
 	}
 
 	@Test
+	void 무료_포함은_기본값이_true이고_false로_끌_수_있다() {
+		given(gameQueryService.getGames(false)).willReturn(List.of());
+
+		assertThat(mvc.get().uri("/api/games?includeFree=false")).hasStatusOk();
+		assertThat(mvc.get().uri("/api/games")).hasStatusOk();
+
+		verify(gameQueryService).getGames(false);
+		verify(gameQueryService).getGames(true);
+	}
+
+	@Test
 	void 게임_상세를_반환한다() {
 		given(gameQueryService.getGame(1L)).willReturn(new GameDetailResponse(1L, 1245620L, GameStatus.READY,
 				"ELDEN RING", "설명", "https://img", "2022년 2월 25일", LocalDate.of(2022, 2, 25), false, false,
-				true, false, 8, "매우 긍정적", 900, 100, 1000, Instant.parse("2026-11-15T00:00:00Z"), 1, 62, 31000,
+				true, false, 8, "매우 긍정적", 900, 100, 1000, Instant.parse("2026-11-15T00:00:00Z"), 62,
 				"https://store.steampowered.com/app/1245620/", price, List.of(price)));
 
 		assertThat(mvc.get().uri("/api/games/1"))
@@ -67,6 +79,7 @@ class GameControllerTest {
 				.satisfies(json -> {
 					json.assertThat().extractingPath("$.data.name").isEqualTo("ELDEN RING");
 					json.assertThat().extractingPath("$.data.releaseDate").isEqualTo("2022-02-25");
+					json.assertThat().extractingPath("$.data.storeRank").isEqualTo(62);
 					json.assertThat().extractingPath("$.data.priceHistory[0].collectedDate").isEqualTo("2026-11-15");
 				});
 	}
@@ -107,7 +120,7 @@ class GameControllerTest {
 
 	@Test
 	void 예상하지_못한_예외는_500으로_내부_메시지를_숨긴다() {
-		given(gameQueryService.getGames()).willThrow(new IllegalStateException("db password=secret"));
+		given(gameQueryService.getGames(true)).willThrow(new IllegalStateException("db password=secret"));
 
 		assertThat(mvc.get().uri("/api/games"))
 				.hasStatus(HttpStatus.INTERNAL_SERVER_ERROR)

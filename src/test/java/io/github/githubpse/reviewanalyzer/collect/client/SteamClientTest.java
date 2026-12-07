@@ -46,19 +46,34 @@ class SteamClientTest {
 				Duration.ofSeconds(1), Duration.ofSeconds(1), Duration.ZERO,
 				new SteamProperties.Block(List.of(Duration.ofSeconds(5), Duration.ofSeconds(15), Duration.ofSeconds(45)),
 						Duration.ofSeconds(60)),
-				new SteamProperties.Collect(false, "-", false, 50, Set.of(),
+				new SteamProperties.Collect(false, "-", false, 50, 100, 300, 50, Set.of(),
 						new SteamProperties.Review(List.of("english", "koreana"), 50, 365, 7, 365,
 								new SteamProperties.Quality(Map.of("english", 30, "koreana", 15), 0.3, 0))));
 		client = new SteamClient(builder.build(), properties, waits::add);
 	}
 
 	@Test
-	void 동시접속자_차트는_파라미터_없이_요청한다() {
-		server.expect(requestTo("https://api.example/ISteamChartsService/GetMostPlayedGames/v1/"))
+	void 상점_최고_인기_순위는_한국_상점_게임만_JSON으로_요청한다() {
+		server.expect(requestTo("https://store.example/search/results/?filter=topsellers&cc=kr&l=koreana&category1=998"
+						+ "&start=50&count=50&infinite=1"))
 				.andExpect(method(HttpMethod.GET))
 				.andRespond(withSuccess("{}", MediaType.APPLICATION_JSON));
 
-		assertThat(client.fetchMostPlayedGames()).isEqualTo("{}");
+		assertThat(client.fetchTopSellers(50, 50)).isEqualTo("{}");
+		server.verify();
+	}
+
+	@Test
+	void 상점_순위의_정상_응답은_JSON_안에_HTML이_있어도_차단으로_보지_않는다() {
+		String body = "{\"success\":1,\"results_html\":\"<a href=\\\"x\\\" data-ds-appid=\\\"10\\\""
+				+ " class=\\\"search_result_row\\\">\",\"total_count\":1}";
+		server.expect(requestTo("https://store.example/search/results/?filter=topsellers&cc=kr&l=koreana&category1=998"
+						+ "&start=0&count=50&infinite=1"))
+				.andRespond(withSuccess(body, MediaType.APPLICATION_JSON));
+
+		assertThat(client.fetchTopSellers(0, 50)).isEqualTo(body);
+		assertThat(waits).isEmpty();
+		assertThat(client.blockStats().responses()).isZero();
 		server.verify();
 	}
 

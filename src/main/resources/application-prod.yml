@@ -11,8 +11,8 @@ spring:
 
 steam:
   collect:
-    # TOP 게임 수. 나중에 100으로 늘릴 때 .env.prod 의 STEAM_COLLECT_TOP_GAMES 만 바꾼다
-    top-games: ${STEAM_COLLECT_TOP_GAMES:50}
+    # 유료 TOP 게임 수. 바꿀 때는 .env.prod 의 STEAM_COLLECT_TOP_GAMES 만 바꾼다
+    top-games: ${STEAM_COLLECT_TOP_GAMES:100}
 
 analysis:
   # 시험 실행으로 결과를 확인한 뒤 .env.prod 의 ANALYSIS_ENABLED=true 로 켠다

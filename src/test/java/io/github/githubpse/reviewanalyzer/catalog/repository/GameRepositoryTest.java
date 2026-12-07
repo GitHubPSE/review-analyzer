@@ -64,13 +64,13 @@ class GameRepositoryTest {
 	void 목록_대상은_순위가_있는_게임만_순위순이고_비게임과_순위_밖은_뺀다() {
 		Instant now = Instant.parse("2026-11-28T00:00:00Z");
 		Game third = Game.register(999_011L);              // 아직 수집 전(type 모름)이어도 순위가 있으면 포함
-		third.rankInChart(3, 100, now);
+		third.rankInStore(3, now);
 		Game first = Game.register(999_012L);
 		first.updateAppType("game");
-		first.rankInChart(1, 300, now);
+		first.rankInStore(1, now);
 		Game rankedDlc = Game.register(999_013L);
 		rankedDlc.updateAppType("dlc");
-		rankedDlc.rankInChart(2, 200, now);
+		rankedDlc.rankInStore(2, now);
 		Game dropped = Game.register(999_014L);            // 순위 밖
 		dropped.updateAppType("game");
 		gameRepository.saveAllAndFlush(List.of(third, first, rankedDlc, dropped));
@@ -82,16 +82,39 @@ class GameRepositoryTest {
 	}
 
 	@Test
+	void 무료_포함_목록은_순위_범위_안만_유료만_목록은_무료를_뺀다() {
+		Instant now = Instant.parse("2026-11-28T00:00:00Z");
+		Game paid = Game.register(999_031L);
+		paid.updateDetails("Paid", null, null, null, null, null, null, false, false);
+		paid.rankInStore(1, now);
+		Game free = Game.register(999_032L);
+		free.updateDetails("Free", null, null, null, null, null, null, false, true);
+		free.rankInStore(2, now);
+		Game collecting = Game.register(999_033L);          // 무료 여부를 아직 모르면 유료 목록에 넣는다
+		collecting.rankInStore(3, now);
+		Game paidBeyond = Game.register(999_034L);
+		paidBeyond.updateDetails("Paid Beyond", null, null, null, null, null, null, false, false);
+		paidBeyond.rankInStore(150, now);
+		gameRepository.saveAllAndFlush(List.of(paid, free, collecting, paidBeyond));
+		em.clear();
+
+		assertThat(gameRepository.findRankedWithin(100)).extracting(Game::getSteamAppId)
+				.containsExactly(999_031L, 999_032L, 999_033L);
+		assertThat(gameRepository.findRankedPaid()).extracting(Game::getSteamAppId)
+				.containsExactly(999_031L, 999_033L, 999_034L);
+	}
+
+	@Test
 	void 순위_밖으로_밀려나면_순위는_비우고_마지막으로_순위에_든_시각은_남긴다() {
 		Instant rankedAt = Instant.parse("2026-11-27T16:00:00Z");
 		Game game = Game.register(999_015L);
-		game.rankInChart(7, 1000, rankedAt);
+		game.rankInStore(7, rankedAt);
 
-		game.dropFromChart();
+		game.dropFromStoreRanking();
 
-		assertThat(game.isInChart()).isFalse();
-		assertThat(game.getChartPeakPlayers()).isNull();
-		assertThat(game.getChartRankedAt()).isEqualTo(rankedAt);
+		assertThat(game.isRanked()).isFalse();
+		assertThat(game.getStoreRank()).isNull();
+		assertThat(game.getStoreRankedAt()).isEqualTo(rankedAt);
 	}
 
 	@Test

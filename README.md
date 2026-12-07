@@ -4,7 +4,7 @@
 
 Steam 리뷰를 항목별로 분석해 한국 게이머가 **"이 게임 나한테 맞을까?"**를 빠르게 판단하게 돕는 서비스입니다.
 
-- 매일 Steam 전 세계 동시접속 순위에서 유료 게임 TOP 50을 골라 정보·가격·리뷰(영어·한국어)를 수집합니다.
+- 매일 Steam 상점(한국)의 최고 인기 순위에서 유료 게임 100개와 100위 안의 무료 게임을 골라 정보·가격·리뷰(영어·한국어)를 수집합니다.
 - 로컬 LLM(Ollama)이 새벽 배치에서 리뷰를 게임플레이, 스토리, 그래픽, 사운드, 최적화, 가격 대비 가치, 운영·서비스(긍정/부정)와 난이도, 분량으로 분류합니다.
 - 게임 정보와 리뷰의 출처는 Steam입니다. Valve Corporation과 제휴하지 않은 비상업 프로젝트입니다.
 
@@ -14,7 +14,7 @@ Steam 리뷰를 항목별로 분석해 한국 게이머가 **"이 게임 나한�
 
 ```mermaid
 flowchart LR
-  steam[(Steam API)] -->|매일 수집| app[Spring Boot 앱]
+  steam[(Steam 상점·API)] -->|매일 수집| app[Spring Boot 앱]
   app <-->|리뷰 항목 분석| ollama[Ollama<br/>로컬 LLM]
   app <--> db[(PostgreSQL)]
   web[웹 화면<br/>React · Vite] -->|조회 API| tunnel[Cloudflare Tunnel<br/>외부 공개, 선택]
@@ -88,7 +88,7 @@ LLM 분석은 기본으로 꺼져 있습니다(`ANALYSIS_ENABLED=false`). 켜려
 
 | 메서드 | 경로 | 설명 |
 |---|---|---|
-| GET | `/api/games` | 현재 TOP 게임 목록 (순위순) |
+| GET | `/api/games` | Steam 최고 인기 순위 목록 (`includeFree=false`면 유료 게임만) |
 | GET | `/api/games/{id}` | 게임 상세, 최근 가격, 90일 가격 추이 |
 | GET | `/api/games/{id}/reviews?cursor=&size=` | 한국어 리뷰, 도움이 됨 많은 순. 다음 페이지는 `nextCursor` |
 | GET | `/api/games/{id}/aspects` | 항목별 리뷰 분석 집계 (언급 수·긍정 비율·등급, 난이도·분량은 가장 많은 값) |

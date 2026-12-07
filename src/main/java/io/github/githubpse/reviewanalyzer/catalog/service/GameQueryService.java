@@ -1,7 +1,6 @@
 package io.github.githubpse.reviewanalyzer.catalog.service;
 
 import io.github.githubpse.reviewanalyzer.catalog.dto.GameDetailResponse;
-import io.github.githubpse.reviewanalyzer.catalog.dto.GameStatus;
 import io.github.githubpse.reviewanalyzer.catalog.dto.GameSummaryResponse;
 import io.github.githubpse.reviewanalyzer.catalog.dto.PriceResponse;
 import io.github.githubpse.reviewanalyzer.catalog.entity.Game;
@@ -17,6 +16,7 @@ import java.util.Map;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -32,24 +32,33 @@ public class GameQueryService {
 	private final GameRepository gameRepository;
 	private final GamePriceHistoryRepository priceHistoryRepository;
 	private final Clock clock;
+	/** 무료 포함 목록의 범위: 상점 순위 이 위 안(무료 게임을 수집하는 범위와 같다) */
+	private final int freeMaxRank;
 
 	public GameQueryService(GameRepository gameRepository, GamePriceHistoryRepository priceHistoryRepository,
-			Clock clock) {
+			Clock clock, @Value("${steam.collect.free-max-rank}") int freeMaxRank) {
 		this.gameRepository = gameRepository;
 		this.priceHistoryRepository = priceHistoryRepository;
 		this.clock = clock;
+		this.freeMaxRank = freeMaxRank;
 	}
 
-	public List<GameSummaryResponse> getGames() {
+	/**
+	 * 목록. 상점 순위순.
+	 *
+	 * @param includeFree true 면 상점 순위 free-max-rank 위 안의 유료·무료 게임(화면 순위 = 상점 순위),
+	 *                    false 면 순위에 든 유료 게임(화면 순위 = 1부터 다시 매김)
+	 */
+	public List<GameSummaryResponse> getGames(boolean includeFree) {
 		Map<Long, GamePriceHistory> latestPrices = priceHistoryRepository.findLatestOfEachGame().stream()
 				.collect(Collectors.toMap(p -> p.getGame().getId(), Function.identity()));
 
-		// 현재 TOP N(차트 순위가 있는 게임)만, 순위순. 화면 순위는 목록 안 순서(1위부터)
-		List<Game> ranked = gameRepository.findRanked();
+		List<Game> ranked = includeFree ? gameRepository.findRankedWithin(freeMaxRank) : gameRepository.findRankedPaid();
 		return IntStream.range(0, ranked.size())
 				.mapToObj(i -> {
 					Game game = ranked.get(i);
-					return GameSummaryResponse.of(game, i + 1, priceOf(game, latestPrices.get(game.getId())));
+					int rank = includeFree ? game.getStoreRank() : i + 1;
+					return GameSummaryResponse.of(game, rank, priceOf(game, latestPrices.get(game.getId())));
 				})
 				.toList();
 	}
@@ -58,9 +67,8 @@ public class GameQueryService {
 		Game game = gameRepository.findById(gameId)
 				.filter(g -> !g.isNonGame())
 				.orElseThrow(() -> new GameNotFoundException(gameId));
-		Integer rank = game.isInChart() ? (int) gameRepository.countRankedBefore(game.getChartRank()) + 1 : null;
 		if (Boolean.TRUE.equals(game.getFree())) {
-			return GameDetailResponse.of(game, rank, null, List.of());
+			return GameDetailResponse.of(game, null, List.of());
 		}
 
 		LocalDate today = LocalDate.ofInstant(clock.instant(), PRICE_ZONE);
@@ -73,7 +81,7 @@ public class GameQueryService {
 		PriceResponse latest = priceHistoryRepository.findFirstByGameIdOrderByCollectedDateDesc(gameId)
 				.map(PriceResponse::from)
 				.orElse(null);
-		return GameDetailResponse.of(game, rank, latest, history);
+		return GameDetailResponse.of(game, latest, history);
 	}
 
 	/** 무료로 바뀐 게임은 예전 가격 이력이 남아 있어도 가격을 보여주지 않는다. */

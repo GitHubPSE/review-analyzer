@@ -82,7 +82,7 @@ class AnalysisJobTest {
 		gameRepository.deleteAllInBatch();
 
 		Game top = Game.register(100L);
-		top.rankInChart(1, 1000, NOW);
+		top.rankInStore(1, NOW);
 		Game outside = Game.register(200L);
 		gameRepository.saveAll(List.of(outside, top));
 		reviewRepository.saveAll(List.of(

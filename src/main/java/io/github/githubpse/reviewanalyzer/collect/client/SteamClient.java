@@ -27,7 +27,6 @@ import org.springframework.web.util.UriComponentsBuilder;
 public class SteamClient {
 
 	private static final String REVIEWS_PATH = "/IUserReviewsService/GetAppReviews/v1/";
-	private static final String MOST_PLAYED_PATH = "/ISteamChartsService/GetMostPlayedGames/v1/";
 
 	private final RestClient restClient;
 	private final SteamProperties properties;
@@ -112,12 +111,23 @@ public class SteamClient {
 	}
 
 	/**
-	 * Steam 최고 동시접속자 차트(상위 100개, 비게임 앱 포함). 키가 필요 없다.
-	 * Valve 호스트의 API 지만 Steamworks 공개 문서가 없다.
+	 * Steam 상점 한국 "최고 인기" 순위 한 페이지(상점 검색 결과, 게임만). 키가 필요 없다.
+	 * 공식 Web API 에는 국가별 판매 순위가 없어서 상점 화면과 같은 목록을 쓴다.
+	 * 정상 응답은 JSON 이고 순위 줄은 그 안의 문자열(results_html)이라, 본문이 HTML 인 차단 응답과 구분된다.
+	 *
+	 * @param start 시작 위치(0부터)
+	 * @param count 받을 개수
 	 */
-	public String fetchMostPlayedGames() {
-		URI uri = UriComponentsBuilder.fromUriString(properties.apiBaseUrl())
-				.path(MOST_PLAYED_PATH)
+	public String fetchTopSellers(int start, int count) {
+		URI uri = UriComponentsBuilder.fromUriString(properties.storeBaseUrl())
+				.path("/search/results/")
+				.queryParam("filter", "topsellers")
+				.queryParam("cc", "kr")
+				.queryParam("l", "koreana")
+				.queryParam("category1", 998)   // 게임만
+				.queryParam("start", start)
+				.queryParam("count", count)
+				.queryParam("infinite", 1)      // HTML 페이지 대신 JSON 으로 받는다
 				.encode()
 				.build()
 				.toUri();

@@ -4,16 +4,16 @@ import { fetchAspectSummary, fetchGame, fetchGames, fetchReviews } from './games
 /** 쿼리 키는 여기서만 만든다 */
 export const gameKeys = {
   all: ['games'] as const,
-  list: () => [...gameKeys.all, 'list'] as const,
+  list: (includeFree: boolean) => [...gameKeys.all, 'list', { includeFree }] as const,
   detail: (gameId: number) => [...gameKeys.all, 'detail', gameId] as const,
   reviews: (gameId: number) => [...gameKeys.detail(gameId), 'reviews'] as const,
   aspects: (gameId: number) => [...gameKeys.detail(gameId), 'aspects'] as const,
 }
 
-export const gamesQuery = () =>
+export const gamesQuery = (includeFree: boolean) =>
   queryOptions({
-    queryKey: gameKeys.list(),
-    queryFn: ({ signal }) => fetchGames(signal),
+    queryKey: gameKeys.list(includeFree),
+    queryFn: ({ signal }) => fetchGames(includeFree, signal),
   })
 
 export const gameQuery = (gameId: number) =>

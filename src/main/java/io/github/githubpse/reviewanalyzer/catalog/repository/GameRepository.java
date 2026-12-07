@@ -12,18 +12,25 @@ public interface GameRepository extends JpaRepository<Game, Long> {
 	Optional<Game> findBySteamAppId(Long steamAppId);
 
 	/**
-	 * 현재 TOP N 에 든 게임(목록 화면 대상), 순위순. 비게임 앱은 뺀다.
+	 * 현재 수집 대상 순위에 든 게임 전체(유료 TOP N + 순위 안 무료), 상점 순위순. 비게임 앱은 뺀다.
 	 * 순위에 들었지만 아직 수집 전(app_type NULL)인 게임도 포함한다.
 	 */
-	@Query("select g from Game g where g.chartRank is not null"
+	@Query("select g from Game g where g.storeRank is not null"
 			+ " and (g.appType is null or g.appType = '" + Game.APP_TYPE_GAME + "')"
-			+ " order by g.chartRank, g.id")
+			+ " order by g.storeRank, g.id")
 	List<Game> findRanked();
 
-	/** 목록에서 이 Steam 순위보다 앞에 있는 게임 수. 목록 안 순위(1위부터) = 이 값 + 1 */
-	@Query("select count(g) from Game g where g.chartRank is not null and g.chartRank < :chartRank"
-			+ " and (g.appType is null or g.appType = '" + Game.APP_TYPE_GAME + "')")
-	long countRankedBefore(@Param("chartRank") int chartRank);
+	/** 목록(무료 포함): 상점 순위 maxRank 위 안의 유료·무료 게임, 상점 순위순 */
+	@Query("select g from Game g where g.storeRank is not null and g.storeRank <= :maxRank"
+			+ " and (g.appType is null or g.appType = '" + Game.APP_TYPE_GAME + "')"
+			+ " order by g.storeRank, g.id")
+	List<Game> findRankedWithin(@Param("maxRank") int maxRank);
+
+	/** 목록(유료만): 순위에 든 유료 게임(무료 여부를 아직 모르는 수집 전 게임 포함), 상점 순위순 */
+	@Query("select g from Game g where g.storeRank is not null and (g.free is null or g.free = false)"
+			+ " and (g.appType is null or g.appType = '" + Game.APP_TYPE_GAME + "')"
+			+ " order by g.storeRank, g.id")
+	List<Game> findRankedPaid();
 
 	/** 게임으로 확인된(app_type = 'game') 전체. TOP N 밖 게임의 정보·가격 수집 대상을 고를 때 쓴다. */
 	@Query("select g from Game g where g.appType = '" + Game.APP_TYPE_GAME + "' order by g.id")
