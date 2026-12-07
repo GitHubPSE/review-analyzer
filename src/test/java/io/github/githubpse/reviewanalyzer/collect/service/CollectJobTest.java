@@ -19,6 +19,7 @@ import io.github.githubpse.reviewanalyzer.catalog.repository.GamePriceHistoryRep
 import io.github.githubpse.reviewanalyzer.catalog.repository.GameRepository;
 import io.github.githubpse.reviewanalyzer.collect.client.ReviewSort;
 import io.github.githubpse.reviewanalyzer.collect.client.SteamClient;
+import io.github.githubpse.reviewanalyzer.collect.exception.SteamBlockedException;
 import io.github.githubpse.reviewanalyzer.review.entity.Review;
 import io.github.githubpse.reviewanalyzer.review.repository.ReviewRepository;
 import java.sql.Timestamp;
@@ -99,6 +100,7 @@ class CollectJobTest {
 		given(steamClient.fetchReviews(anyLong(), anyString(), any(), anyString(), anyInt()))
 				.willReturn(read("reviews_empty.json"));
 		given(steamClient.fetchReviewSummary(anyLong())).willReturn(read("review_summary_all.json"));
+		given(steamClient.blockStats()).willReturn(new SteamClient.BlockStats(0, Duration.ZERO));
 	}
 
 	@Test
@@ -108,7 +110,7 @@ class CollectJobTest {
 
 		CollectJob.Result result = collectJob.run();
 
-		assertThat(result).isEqualTo(new CollectJob.Result(2, 0, 0, 0, 0));
+		assertThat(result).isEqualTo(new CollectJob.Result(2, 0, 0, 0, 0, false));
 		Game eldenRing = gameRepository.findBySteamAppId(1245620L).orElseThrow();
 		List<Review> reviews = reviewsOf(eldenRing);
 
@@ -144,7 +146,7 @@ class CollectJobTest {
 		givenCs2();
 		setHelpfulSyncedAt(NOW.minus(Duration.ofDays(3)));
 
-		assertThat(collectJob.run()).isEqualTo(new CollectJob.Result(2, 0, 0, 0, 0));
+		assertThat(collectJob.run()).isEqualTo(new CollectJob.Result(2, 0, 0, 0, 0, false));
 
 		verify(steamClient, never()).fetchReviews(eq(1245620L), anyString(), any(), anyString(), anyInt());
 		Game eldenRing = gameRepository.findBySteamAppId(1245620L).orElseThrow();
@@ -172,9 +174,9 @@ class CollectJobTest {
 		givenEldenRing();
 		givenCs2();
 
-		assertThat(collectJob.run()).isEqualTo(new CollectJob.Result(2, 0, 0, 0, 0));
+		assertThat(collectJob.run()).isEqualTo(new CollectJob.Result(2, 0, 0, 0, 0, false));
 		long reviewCount = reviewRepository.count();
-		assertThat(collectJob.run()).isEqualTo(new CollectJob.Result(2, 0, 0, 0, 0));
+		assertThat(collectJob.run()).isEqualTo(new CollectJob.Result(2, 0, 0, 0, 0, false));
 
 		assertThat(priceHistoryRepository.count()).isEqualTo(2);   // 게임당 하루 1행
 		assertThat(reviewRepository.count()).isEqualTo(reviewCount).isEqualTo(4);
@@ -187,7 +189,7 @@ class CollectJobTest {
 
 		CollectJob.Result result = collectJob.run();
 
-		assertThat(result).isEqualTo(new CollectJob.Result(1, 1, 0, 0, 0));
+		assertThat(result).isEqualTo(new CollectJob.Result(1, 1, 0, 0, 0, false));
 		Game app = gameRepository.findBySteamAppId(730L).orElseThrow();
 		assertThat(app.getAppType()).isEqualTo("application");
 		assertThat(app.isNonGame()).isTrue();
@@ -207,7 +209,7 @@ class CollectJobTest {
 
 		CollectJob.Result second = collectJob.run();
 
-		assertThat(second).isEqualTo(new CollectJob.Result(1, 0, 0, 0, 0));
+		assertThat(second).isEqualTo(new CollectJob.Result(1, 0, 0, 0, 0, false));
 		verify(steamClient, times(1)).fetchAppDetails(730L);
 		verify(steamClient, times(2)).fetchAppDetails(1245620L);
 	}
@@ -219,7 +221,7 @@ class CollectJobTest {
 
 		CollectJob.Result result = collectJob.run();
 
-		assertThat(result).isEqualTo(new CollectJob.Result(1, 0, 1, 0, 0));
+		assertThat(result).isEqualTo(new CollectJob.Result(1, 0, 1, 0, 0, false));
 		Game eldenRing = gameRepository.findBySteamAppId(1245620L).orElseThrow();
 		assertThat(eldenRing.getName()).isEqualTo("ELDEN RING");
 		assertThat(eldenRing.getKoreanTextSupported()).isTrue();
@@ -240,7 +242,7 @@ class CollectJobTest {
 
 		CollectJob.Result result = collectJob.run();
 
-		assertThat(result).isEqualTo(new CollectJob.Result(1, 0, 1, 0, 0));
+		assertThat(result).isEqualTo(new CollectJob.Result(1, 0, 1, 0, 0, false));
 		Game cs2 = gameRepository.findBySteamAppId(730L).orElseThrow();
 		assertThat(cs2.getName()).isEqualTo("Counter-Strike 2");
 		assertThat(cs2.getLastSyncedAt()).isEqualTo(NOW);
@@ -258,7 +260,7 @@ class CollectJobTest {
 
 		CollectJob.Result result = collectJob.run();
 
-		assertThat(result).isEqualTo(new CollectJob.Result(1, 1, 0, 0, 0));
+		assertThat(result).isEqualTo(new CollectJob.Result(1, 1, 0, 0, 0, false));
 		Game cs2 = gameRepository.findBySteamAppId(730L).orElseThrow();
 		assertThat(cs2.getName()).isEqualTo("Counter-Strike 2");
 		assertThat(cs2.getFree()).isTrue();
@@ -282,7 +284,7 @@ class CollectJobTest {
 
 		CollectJob.Result result = collectJob.run();
 
-		assertThat(result).isEqualTo(new CollectJob.Result(2, 1, 0, 0, 0));
+		assertThat(result).isEqualTo(new CollectJob.Result(2, 1, 0, 0, 0, false));
 		Game deadlock = gameRepository.findBySteamAppId(1422450L).orElseThrow();
 		assertThat(deadlock.getName()).isEqualTo("Deadlock");
 		assertThat(deadlock.getComingSoon()).isTrue();
@@ -299,12 +301,12 @@ class CollectJobTest {
 		collectJob.run();
 		givenCs2Free();
 
-		assertThat(collectJob.run()).isEqualTo(new CollectJob.Result(1, 1, 0, 0, 0));
+		assertThat(collectJob.run()).isEqualTo(new CollectJob.Result(1, 1, 0, 0, 0, false));
 		assertThat(rankOf(730L)).isNull();
 		assertThat(gameRepository.findRanked()).extracting(Game::getSteamAppId).containsExactly(1245620L);
 
 		givenChart(1245620L);
-		assertThat(collectJob.run()).isEqualTo(new CollectJob.Result(1, 0, 0, 0, 0));
+		assertThat(collectJob.run()).isEqualTo(new CollectJob.Result(1, 0, 0, 0, 0, false));
 		// 무료 게임은 받을 가격이 없으므로 차트에 없으면 요청하지 않는다
 		verify(steamClient, times(2)).fetchAppDetails(730L);
 	}
@@ -318,7 +320,7 @@ class CollectJobTest {
 
 		CollectJob.Result result = collectJob.run();
 
-		assertThat(result).isEqualTo(new CollectJob.Result(1, 0, 1, 0, 0));
+		assertThat(result).isEqualTo(new CollectJob.Result(1, 0, 1, 0, 0, false));
 		Game eldenRing = gameRepository.findBySteamAppId(1245620L).orElseThrow();
 		assertThat(eldenRing.getLastSyncedAt()).isNull();
 		assertThat(eldenRing.getHelpfulReviewsSyncedAt()).isNull();
@@ -336,7 +338,7 @@ class CollectJobTest {
 
 		CollectJob.Result result = collectJob.run();
 
-		assertThat(result).isEqualTo(new CollectJob.Result(2, 1, 0, 0, 0));
+		assertThat(result).isEqualTo(new CollectJob.Result(2, 1, 0, 0, 0, false));
 		assertThat(rankOf(730L)).isEqualTo(1);
 		assertThat(rankOf(1245620L)).isEqualTo(3);
 		Game software = gameRepository.findBySteamAppId(431960L).orElseThrow();
@@ -358,10 +360,45 @@ class CollectJobTest {
 
 		CollectJob.Result result = collectJob.run();
 
-		assertThat(result).isEqualTo(new CollectJob.Result(1, 0, 1, 0, 0));
+		assertThat(result).isEqualTo(new CollectJob.Result(1, 0, 1, 0, 0, false));
 		assertThat(rankOf(1245620L)).isEqualTo(1);
 		assertThat(rankOf(730L)).isEqualTo(2);
 		verify(steamClient, never()).fetchAppDetails(570L);
+	}
+
+	@Test
+	void 차단이_계속되면_그날_수집을_멈추고_남은_게임은_요청하지_않으며_순위도_그대로_둔다() {
+		givenEldenRing();
+		givenCs2();
+		collectJob.run();   // 순위: 엘든 링 1위, CS2 2위
+		givenChart(730L, 1245620L, 570L);
+		given(steamClient.fetchAppDetails(730L)).willThrow(new SteamBlockedException("재시도 3회 뒤에도 차단 응답 status=429"));
+
+		CollectJob.Result second = collectJob.run();
+
+		assertThat(second).isEqualTo(new CollectJob.Result(0, 0, 1, 0, 0, true));
+		// 차트 다음 순위와 순위 밖 정보·가격 요청을 보내지 않는다(엘든 링은 첫 실행의 1번뿐)
+		verify(steamClient, times(1)).fetchAppDetails(1245620L);
+		verify(steamClient, never()).fetchAppDetails(570L);
+		assertThat(gameRepository.findBySteamAppId(570L)).isEmpty();
+		// 반쯤 모은 순위로 덮어쓰지 않는다
+		assertThat(rankOf(1245620L)).isEqualTo(1);
+		assertThat(rankOf(730L)).isEqualTo(2);
+	}
+
+	@Test
+	void 차트_요청이_차단되면_마지막_순위로_넘어가지_않고_멈춘다() {
+		givenEldenRing();
+		givenCs2();
+		collectJob.run();
+		given(steamClient.fetchMostPlayedGames()).willThrow(new SteamBlockedException("Retry-After 600s 가 상한보다 김"));
+
+		CollectJob.Result second = collectJob.run();
+
+		assertThat(second).isEqualTo(new CollectJob.Result(0, 0, 0, 0, 0, true));
+		verify(steamClient, times(1)).fetchAppDetails(1245620L);
+		verify(steamClient, times(1)).fetchAppDetails(730L);
+		assertThat(rankOf(1245620L)).isEqualTo(1);
 	}
 
 	@Test
@@ -373,7 +410,7 @@ class CollectJobTest {
 
 		CollectJob.Result second = collectJob.run();
 
-		assertThat(second).isEqualTo(new CollectJob.Result(1, 0, 0, 1, 0));
+		assertThat(second).isEqualTo(new CollectJob.Result(1, 0, 0, 1, 0, false));
 		Game eldenRing = gameRepository.findBySteamAppId(1245620L).orElseThrow();
 		assertThat(eldenRing.getChartRank()).isNull();
 		assertThat(eldenRing.getChartRankedAt()).isEqualTo(NOW);
@@ -394,7 +431,7 @@ class CollectJobTest {
 
 		CollectJob.Result result = collectJob.run();
 
-		assertThat(result).isEqualTo(new CollectJob.Result(1, 0, 0, 1, 0));
+		assertThat(result).isEqualTo(new CollectJob.Result(1, 0, 0, 1, 0, false));
 		Game saved = gameRepository.findBySteamAppId(1245620L).orElseThrow();
 		assertThat(saved.getName()).isEqualTo("ELDEN RING");
 		assertThat(saved.getChartRank()).isNull();
@@ -418,7 +455,7 @@ class CollectJobTest {
 
 		CollectJob.Result second = collectJob.run();
 
-		assertThat(second).isEqualTo(new CollectJob.Result(2, 0, 0, 0, 0));
+		assertThat(second).isEqualTo(new CollectJob.Result(2, 0, 0, 0, 0, false));
 		assertThat(rankOf(730L)).isEqualTo(1);
 		assertThat(rankOf(1245620L)).isEqualTo(3);
 		verify(steamClient, times(2)).fetchAppDetails(1245620L);
@@ -432,7 +469,7 @@ class CollectJobTest {
 		collectJob.run();
 		given(steamClient.fetchMostPlayedGames()).willReturn("{\"response\":{}}");
 
-		assertThat(collectJob.run()).isEqualTo(new CollectJob.Result(2, 0, 0, 0, 0));
+		assertThat(collectJob.run()).isEqualTo(new CollectJob.Result(2, 0, 0, 0, 0, false));
 		assertThat(rankOf(1245620L)).isEqualTo(1);
 	}
 
@@ -444,7 +481,7 @@ class CollectJobTest {
 		given(steamClient.fetchMostPlayedGames()).willThrow(new ResourceAccessException("Read timed out"));
 		givenEldenRing();
 
-		assertThat(collectJob.run()).isEqualTo(new CollectJob.Result(0, 0, 0, 1, 0));
+		assertThat(collectJob.run()).isEqualTo(new CollectJob.Result(0, 0, 0, 1, 0, false));
 		verify(steamClient, never()).fetchAppDetails(730L);
 	}
 
@@ -457,7 +494,7 @@ class CollectJobTest {
 
 		CollectJob.Result result = collectJob.run();
 
-		assertThat(result).isEqualTo(new CollectJob.Result(2, 1, 0, 0, 0));
+		assertThat(result).isEqualTo(new CollectJob.Result(2, 1, 0, 0, 0, false));
 		assertThat(rankOf(2357570L)).isNull();
 		assertThat(rankOf(1245620L)).isEqualTo(2);
 		assertThat(rankOf(730L)).isEqualTo(3);
@@ -490,7 +527,7 @@ class CollectJobTest {
 
 		CollectJob.Result result = collectJob.run();
 
-		assertThat(result).isEqualTo(new CollectJob.Result(2, 0, 0, 0, 0));
+		assertThat(result).isEqualTo(new CollectJob.Result(2, 0, 0, 0, 0, false));
 		assertThat(gameRepository.findBySteamAppId(999777L)).isEmpty();
 		verify(steamClient, never()).fetchAppDetails(999777L);
 		assertThat(rankOf(1245620L)).isEqualTo(2);
@@ -508,7 +545,7 @@ class CollectJobTest {
 
 		CollectJob.Result result = collectJob.run();
 
-		assertThat(result).isEqualTo(new CollectJob.Result(2, 0, 0, 0, 0));
+		assertThat(result).isEqualTo(new CollectJob.Result(2, 0, 0, 0, 0, false));
 		assertThat(rankOf(999777L)).isNull();
 		verify(steamClient, never()).fetchAppDetails(999777L);
 	}
@@ -521,7 +558,7 @@ class CollectJobTest {
 
 		CollectJob.Result result = collectJob.run();
 
-		assertThat(result).isEqualTo(new CollectJob.Result(2, 0, 0, 0, 0));
+		assertThat(result).isEqualTo(new CollectJob.Result(2, 0, 0, 0, 0, false));
 		Game eldenRing = gameRepository.findBySteamAppId(1245620L).orElseThrow();
 		assertThat(eldenRing.getLastSyncedAt()).isEqualTo(NOW);
 		assertThat(reviewsOf(eldenRing)).extracting(Review::getLanguage).containsOnly("english");
@@ -539,7 +576,7 @@ class CollectJobTest {
 						"ko-good", "보스 패턴을 익히는 재미가 있어요"));
 		givenCs2();
 
-		assertThat(collectJob.run()).isEqualTo(new CollectJob.Result(2, 0, 0, 0, 0));
+		assertThat(collectJob.run()).isEqualTo(new CollectJob.Result(2, 0, 0, 0, 0, false));
 
 		Game eldenRing = gameRepository.findBySteamAppId(1245620L).orElseThrow();
 		assertThat(reviewsOf(eldenRing)).filteredOn(r -> r.getLanguage().equals("koreana"))

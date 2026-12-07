@@ -1,16 +1,28 @@
 package io.github.githubpse.reviewanalyzer.collect.client;
 
 import io.github.githubpse.reviewanalyzer.collect.config.SteamProperties;
+import io.github.githubpse.reviewanalyzer.collect.exception.SteamBlockedException;
 import java.net.URI;
 import java.time.Duration;
+import java.util.List;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatusCode;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.util.UriComponentsBuilder;
 
 /**
  * Steam HTTP 호출만 담당한다. 응답은 원본 JSON 문자열로 돌려주고 해석은 parser 가 한다.
- * 모든 요청 사이에 steam.request-interval 만큼 간격을 둔다.
+ * 모든 요청 사이에 steam.request-interval 만큼 간격을 두고, 한 번에 하나씩만 요청한다.
+ *
+ * <p>차단으로 보이는 응답(429, 403, 200인데 본문이 HTML·빈 값·null)은 Retry-After(초)를 따르거나
+ * steam.block.backoff 만큼 기다려 다시 시도한다. 재시도를 다 쓰거나 Retry-After 가 상한보다 길면
+ * {@link SteamBlockedException} 을 던진다. 차단이 길어지지 않게 버티기보다 물러서기를 우선한다.
+ * 그 밖의 오류(404, 5xx, 연결 실패)는 다시 시도하지 않는다.
  */
+@Slf4j
 @Component
 public class SteamClient {
 
@@ -19,11 +31,32 @@ public class SteamClient {
 
 	private final RestClient restClient;
 	private final SteamProperties properties;
+	private final Sleeper sleeper;
 	private long lastRequestNanos;
+	private int blockedResponses;
+	private Duration blockedWait = Duration.ZERO;
 
+	@Autowired
 	public SteamClient(RestClient steamRestClient, SteamProperties properties) {
+		this(steamRestClient, properties, Thread::sleep);
+	}
+
+	/** 테스트에서 실제로 기다리지 않도록 대기 방법을 바꿔 넣는다 */
+	SteamClient(RestClient steamRestClient, SteamProperties properties, Sleeper sleeper) {
 		this.restClient = steamRestClient;
 		this.properties = properties;
+		this.sleeper = sleeper;
+	}
+
+	/** 수집 1회의 차단 응답 집계를 0으로 되돌린다 */
+	public synchronized void resetBlockStats() {
+		blockedResponses = 0;
+		blockedWait = Duration.ZERO;
+	}
+
+	/** 마지막 resetBlockStats 이후 받은 차단 응답 수와 그 때문에 기다린 시간 */
+	public synchronized BlockStats blockStats() {
+		return new BlockStats(blockedResponses, blockedWait);
 	}
 
 	/** 게임 정보·가격. 한국 스토어 기준(cc=kr), 한국어 텍스트(l=koreana). */
@@ -92,8 +125,91 @@ public class SteamClient {
 	}
 
 	private String get(URI uri) {
-		throttle();
-		return restClient.get().uri(uri).retrieve().body(String.class);
+		List<Duration> backoff = properties.block().backoff();
+		Duration retryAfterMax = properties.block().retryAfterMax();
+		for (int retry = 0; ; retry++) {
+			throttle();
+			BlockedResponse blocked;
+			try {
+				String body = restClient.get().uri(uri).retrieve()
+						.onStatus(SteamClient::isBlockStatus, (request, response) -> {
+							throw new BlockedResponse(String.valueOf(response.getStatusCode().value()),
+									retryAfter(response.getHeaders()));
+						})
+						.body(String.class);
+				if (!looksBlocked(body)) {
+					return body;
+				}
+				blocked = new BlockedResponse("200(본문 " + describe(body) + ")", null);
+			} catch (BlockedResponse e) {
+				blocked = e;
+			}
+
+			String path = uri.getPath();
+			synchronized (this) {
+				blockedResponses++;
+			}
+			if (retry >= backoff.size()) {
+				log.warn("[collect] 차단 응답 status={} path={} 재시도 {}회를 다 씀", blocked.status, path, backoff.size());
+				throw new SteamBlockedException("재시도 " + backoff.size() + "회 뒤에도 차단 응답 status=" + blocked.status + " path=" + path);
+			}
+			if (blocked.retryAfter != null && blocked.retryAfter.compareTo(retryAfterMax) > 0) {
+				log.warn("[collect] 차단 응답 status={} path={} Retry-After={}s 가 상한 {}s 보다 길어 기다리지 않음",
+						blocked.status, path, blocked.retryAfter.toSeconds(), retryAfterMax.toSeconds());
+				throw new SteamBlockedException("Retry-After " + blocked.retryAfter.toSeconds() + "s 가 상한보다 김 status="
+						+ blocked.status + " path=" + path);
+			}
+			Duration wait = blocked.retryAfter != null ? blocked.retryAfter : backoff.get(retry);
+			log.warn("[collect] 차단 응답 status={} path={} 재시도={}/{} 대기={}s{}", blocked.status, path,
+					retry + 1, backoff.size(), wait.toSeconds(), blocked.retryAfter != null ? "(Retry-After)" : "");
+			synchronized (this) {
+				blockedWait = blockedWait.plus(wait);
+			}
+			sleep(wait);
+		}
+	}
+
+	private static boolean isBlockStatus(HttpStatusCode status) {
+		return status.value() == 429 || status.value() == 403;
+	}
+
+	/** 200인데 JSON 대신 차단 화면(HTML)이나 빈 본문, null 이 온 경우 */
+	static boolean looksBlocked(String body) {
+		if (body == null || body.isBlank()) {
+			return true;
+		}
+		String trimmed = body.strip();
+		return trimmed.equals("null") || trimmed.startsWith("<");
+	}
+
+	private static String describe(String body) {
+		if (body == null || body.isBlank()) {
+			return "비어 있음";
+		}
+		return body.strip().startsWith("<") ? "HTML" : "null";
+	}
+
+	/** Retry-After 는 초 단위만 읽는다. 없거나 날짜 형식이면 null(backoff 를 쓴다) */
+	private static Duration retryAfter(HttpHeaders headers) {
+		String value = headers.getFirst(HttpHeaders.RETRY_AFTER);
+		if (value == null) {
+			return null;
+		}
+		try {
+			long seconds = Long.parseLong(value.strip());
+			return seconds >= 0 ? Duration.ofSeconds(seconds) : null;
+		} catch (NumberFormatException e) {
+			return null;
+		}
+	}
+
+	private void sleep(Duration wait) {
+		try {
+			sleeper.sleep(wait);
+		} catch (InterruptedException e) {
+			Thread.currentThread().interrupt();
+			throw new IllegalStateException("Steam 차단 대기 중 인터럽트", e);
+		}
 	}
 
 	private synchronized void throttle() {
@@ -110,5 +226,27 @@ public class SteamClient {
 			}
 		}
 		lastRequestNanos = System.nanoTime();
+	}
+
+	/** 차단 응답 수와 그 때문에 기다린 시간 */
+	public record BlockStats(int responses, Duration waited) {
+	}
+
+	@FunctionalInterface
+	interface Sleeper {
+		void sleep(Duration duration) throws InterruptedException;
+	}
+
+	/** 차단 응답 1회. 재시도 판단에만 쓰고 밖으로 내보내지 않는다 */
+	private static final class BlockedResponse extends RuntimeException {
+
+		private final String status;
+		private final Duration retryAfter;
+
+		BlockedResponse(String status, Duration retryAfter) {
+			super(null, null, false, false);
+			this.status = status;
+			this.retryAfter = retryAfter;
+		}
 	}
 }

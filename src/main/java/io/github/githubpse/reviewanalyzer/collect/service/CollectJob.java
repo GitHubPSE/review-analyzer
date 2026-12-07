@@ -6,6 +6,7 @@ import io.github.githubpse.reviewanalyzer.collect.client.SteamClient;
 import io.github.githubpse.reviewanalyzer.collect.config.SteamProperties;
 import io.github.githubpse.reviewanalyzer.collect.dto.ChartRank;
 import io.github.githubpse.reviewanalyzer.collect.exception.AppNotAvailableException;
+import io.github.githubpse.reviewanalyzer.collect.exception.SteamBlockedException;
 import io.github.githubpse.reviewanalyzer.collect.exception.SteamResponseException;
 import io.github.githubpse.reviewanalyzer.collect.parser.MostPlayedGamesParser;
 import io.github.githubpse.reviewanalyzer.collect.service.CollectDataWriter.RankedGame;
@@ -31,6 +32,8 @@ import org.springframework.stereotype.Component;
  *
  * 차트 요청이 실패하면 마지막으로 기록된 순위로 수집하고 순위는 바꾸지 않는다.
  * 한 게임이 실패해도 로그만 남기고 다음 게임으로 넘어간다.
+ * 단, 재시도 뒤에도 차단 응답이 계속되면({@link SteamBlockedException}) 그날 수집을 멈춘다. 남은 게임은 요청하지 않고,
+ * TOP 단계에서 멈췄으면 순위도 바꾸지 않는다(기존 데이터로 운영). 차트 요청이 차단돼도 마지막 순위로 넘어가지 않고 멈춘다.
  */
 @Slf4j
 @Component
@@ -59,11 +62,32 @@ public class CollectJob {
 
 	public Result run() {
 		long startedAt = System.nanoTime();
+		steamClient.resetBlockStats();
+		Counter top = new Counter();
+		Counter priceOnly = new Counter();
+		boolean blocked = false;
+		try {
+			collectAll(top, priceOnly);
+		} catch (SteamBlockedException e) {
+			blocked = true;
+			log.warn("[collect] 차단이 계속돼 오늘 수집 중단 (남은 요청 보내지 않음, 기존 데이터로 운영) 사유={}", e.getMessage());
+		}
+
+		Duration elapsed = Duration.ofNanos(System.nanoTime() - startedAt);
+		SteamClient.BlockStats blockStats = steamClient.blockStats();
+		log.info("[collect] 완료 TOP 성공={} 건너뜀(비게임·무료·가격없음·한국상점없음)={} 실패={} | 순위밖 정보·가격 성공={} 실패={}"
+						+ " | 차단응답={}회 대기={}s 중단={} | 소요={}s",
+				top.succeeded, top.skipped, top.failed, priceOnly.succeeded, priceOnly.failed,
+				blockStats.responses(), blockStats.waited().toSeconds(), blocked, elapsed.toSeconds());
+		return new Result(top.succeeded, top.skipped, top.failed, priceOnly.succeeded, priceOnly.failed, blocked);
+	}
+
+	/** TOP 수집 → 순위 기록 → 순위 밖 정보·가격. 차단되면 SteamBlockedException 이 그대로 올라간다 */
+	private void collectAll(Counter top, Counter priceOnly) {
 		Ranking ranking = loadRanking();
 		log.info("[collect] 시작 수집목표=게임 {}개 ({} 응답 {}개에서 선정, 비게임 앱 포함)", topGames,
 				ranking.fromChart() ? "차트" : "마지막 순위", ranking.ranks().size());
 
-		Counter top = new Counter();
 		List<RankedGame> selected = new ArrayList<>();
 		Set<Long> visitedIds = new HashSet<>();   // 오늘 TOP 단계에서 이미 appdetails 를 요청한 게임
 		for (ChartRank rank : ranking.ranks()) {
@@ -91,7 +115,6 @@ public class CollectJob {
 			writer.updateChartRanks(selected, clock.instant());
 		}
 
-		Counter priceOnly = new Counter();
 		for (Game game : gameRepository.findAllGames()) {
 			if (interrupted()) {
 				break;
@@ -103,17 +126,14 @@ public class CollectJob {
 			}
 			collectSafely(game, priceOnly, () -> gameCollectService.collectDetailsOnly(game));
 		}
-
-		Duration elapsed = Duration.ofNanos(System.nanoTime() - startedAt);
-		log.info("[collect] 완료 TOP 성공={} 건너뜀(비게임·무료·가격없음·한국상점없음)={} 실패={} | 순위밖 정보·가격 성공={} 실패={} | 소요={}s",
-				top.succeeded, top.skipped, top.failed, priceOnly.succeeded, priceOnly.failed, elapsed.toSeconds());
-		return new Result(top.succeeded, top.skipped, top.failed, priceOnly.succeeded, priceOnly.failed);
 	}
 
 	/** 차트를 받는다. 실패하면 마지막으로 기록된 순위(DB)를 쓴다. */
 	private Ranking loadRanking() {
 		try {
 			return new Ranking(chartParser.parse(steamClient.fetchMostPlayedGames()), true);
+		} catch (SteamBlockedException e) {
+			throw e;   // 차단이면 마지막 순위로 이어 가지 않고 멈춘다
 		} catch (Exception e) {
 			log.warn("[collect] 차트 요청 실패, 마지막 순위로 수집 사유={}: {}", e.getClass().getSimpleName(), e.getMessage());
 			List<ChartRank> last = gameRepository.findRanked().stream()
@@ -141,6 +161,9 @@ public class CollectJob {
 			counter.skipped++;
 			log.info("[collect] 한국 상점에 없음, 건너뜀 appId={}", game.getSteamAppId());
 			return CollectOutcome.NOT_AVAILABLE;
+		} catch (SteamBlockedException e) {
+			counter.failed++;
+			throw e;
 		} catch (SteamResponseException e) {
 			counter.failed++;
 			log.warn("[collect] 건너뜀 appId={} 사유=응답 형식 이상: {}", game.getSteamAppId(), e.getMessage());
@@ -186,7 +209,9 @@ public class CollectJob {
 	 * @param failed            TOP 게임 수집 실패
 	 * @param priceOnlySucceeded TOP 밖 게임 정보·가격 수집 성공
 	 * @param priceOnlyFailed   TOP 밖 게임 정보·가격 수집 실패
+	 * @param blocked           차단 응답이 계속돼 중간에 멈췄으면 true
 	 */
-	public record Result(int succeeded, int skipped, int failed, int priceOnlySucceeded, int priceOnlyFailed) {
+	public record Result(int succeeded, int skipped, int failed, int priceOnlySucceeded, int priceOnlyFailed,
+			boolean blocked) {
 	}
 }

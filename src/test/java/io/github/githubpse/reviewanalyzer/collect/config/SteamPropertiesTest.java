@@ -3,6 +3,7 @@ package io.github.githubpse.reviewanalyzer.collect.config;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
@@ -46,6 +47,21 @@ class SteamPropertiesTest {
 		assertThatThrownBy(() -> new SteamProperties.Quality(Map.of(), 1.5, 0))
 				.isInstanceOf(IllegalArgumentException.class)
 				.hasMessageContaining("min-letter-ratio");
+	}
+
+	@Test
+	void 차단_대기는_하나_이상이고_0보다_커야_한다() {
+		assertThatCode(() -> new SteamProperties.Block(List.of(Duration.ofSeconds(5)), Duration.ofSeconds(60)))
+				.doesNotThrowAnyException();
+		assertThatThrownBy(() -> new SteamProperties.Block(List.of(), Duration.ofSeconds(60)))
+				.isInstanceOf(IllegalArgumentException.class)
+				.hasMessageContaining("steam.block.backoff");
+		assertThatThrownBy(() -> new SteamProperties.Block(List.of(Duration.ZERO), Duration.ofSeconds(60)))
+				.isInstanceOf(IllegalArgumentException.class)
+				.hasMessageContaining("steam.block.backoff");
+		assertThatThrownBy(() -> new SteamProperties.Block(List.of(Duration.ofSeconds(5)), Duration.ZERO))
+				.isInstanceOf(IllegalArgumentException.class)
+				.hasMessageContaining("steam.block.retry-after-max");
 	}
 
 	private static SteamProperties.Review review(int helpfulDayRange, int retentionDays, SteamProperties.Quality quality) {
