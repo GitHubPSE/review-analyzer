@@ -1,31 +1,42 @@
 package io.github.githubpse.reviewanalyzer.collect.client;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.method;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
+import static org.springframework.test.web.client.response.MockRestResponseCreators.withStatus;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
 
 import io.github.githubpse.reviewanalyzer.collect.config.SteamProperties;
+import io.github.githubpse.reviewanalyzer.collect.exception.SteamBlockedException;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.client.MockRestServiceServer;
+import org.springframework.web.client.HttpClientErrorException;
+import org.springframework.web.client.HttpServerErrorException;
 import org.springframework.web.client.RestClient;
 
 /**
  * Steam 이 요구하는 쿼리 파라미터(languages[0], filter 숫자값, day_range, cursor 인코딩)가 정확히 나가는지 확인한다.
+ * 차단 응답(429·403·HTML 본문)의 대기와 재시도, 중단도 확인한다. 실제로 기다리지 않고 대기 시간만 기록한다.
  */
 class SteamClientTest {
 
 	private static final String REVIEWS = "https://api.example/IUserReviewsService/GetAppReviews/v1/";
+	private static final String APPDETAILS = "https://store.example/api/appdetails?appids=1245620&cc=kr&l=koreana";
 
 	private MockRestServiceServer server;
 	private SteamClient client;
+	private final List<Duration> waits = new ArrayList<>();
 
 	@BeforeEach
 	void setUp() {
@@ -33,10 +44,12 @@ class SteamClientTest {
 		server = MockRestServiceServer.bindTo(builder).build();
 		SteamProperties properties = new SteamProperties("https://store.example", "https://api.example",
 				Duration.ofSeconds(1), Duration.ofSeconds(1), Duration.ZERO,
+				new SteamProperties.Block(List.of(Duration.ofSeconds(5), Duration.ofSeconds(15), Duration.ofSeconds(45)),
+						Duration.ofSeconds(60)),
 				new SteamProperties.Collect(false, "-", false, 50, Set.of(),
 						new SteamProperties.Review(List.of("english", "koreana"), 50, 365, 7, 365,
 								new SteamProperties.Quality(Map.of("english", 30, "koreana", 15), 0.3, 0))));
-		client = new SteamClient(builder.build(), properties);
+		client = new SteamClient(builder.build(), properties, waits::add);
 	}
 
 	@Test
@@ -86,5 +99,110 @@ class SteamClientTest {
 
 		client.fetchReviewSummary(1245620);
 		server.verify();
+	}
+
+	@Test
+	void 차단_응답_429_뒤에_성공하면_5초_기다린_뒤_응답을_돌려준다() {
+		server.expect(requestTo(APPDETAILS)).andRespond(withStatus(HttpStatus.TOO_MANY_REQUESTS));
+		server.expect(requestTo(APPDETAILS)).andRespond(withSuccess("{}", MediaType.APPLICATION_JSON));
+
+		assertThat(client.fetchAppDetails(1245620)).isEqualTo("{}");
+		assertThat(waits).containsExactly(Duration.ofSeconds(5));
+		assertThat(client.blockStats()).isEqualTo(new SteamClient.BlockStats(1, Duration.ofSeconds(5)));
+		server.verify();
+	}
+
+	@Test
+	void 차단_응답_429가_계속되면_5_15_45초_기다리며_재시도한_뒤_중단한다() {
+		for (int i = 0; i < 4; i++) {
+			server.expect(requestTo(APPDETAILS)).andRespond(withStatus(HttpStatus.TOO_MANY_REQUESTS));
+		}
+
+		assertThatThrownBy(() -> client.fetchAppDetails(1245620))
+				.isInstanceOf(SteamBlockedException.class)
+				.hasMessageContaining("status=429");
+		assertThat(waits).containsExactly(Duration.ofSeconds(5), Duration.ofSeconds(15), Duration.ofSeconds(45));
+		assertThat(client.blockStats()).isEqualTo(new SteamClient.BlockStats(4, Duration.ofSeconds(65)));
+		server.verify();   // 처음 1번 + 재시도 3번, 그 뒤로는 요청하지 않는다
+	}
+
+	@Test
+	void 차단_응답_403도_기다렸다_다시_시도한다() {
+		server.expect(requestTo(APPDETAILS)).andRespond(withStatus(HttpStatus.FORBIDDEN));
+		server.expect(requestTo(APPDETAILS)).andRespond(withSuccess("{}", MediaType.APPLICATION_JSON));
+
+		assertThat(client.fetchAppDetails(1245620)).isEqualTo("{}");
+		assertThat(waits).containsExactly(Duration.ofSeconds(5));
+		server.verify();
+	}
+
+	@Test
+	void Retry_After가_있으면_그만큼_기다린다() {
+		server.expect(requestTo(APPDETAILS))
+				.andRespond(withStatus(HttpStatus.TOO_MANY_REQUESTS).header(HttpHeaders.RETRY_AFTER, "7"));
+		server.expect(requestTo(APPDETAILS)).andRespond(withSuccess("{}", MediaType.APPLICATION_JSON));
+
+		assertThat(client.fetchAppDetails(1245620)).isEqualTo("{}");
+		assertThat(waits).containsExactly(Duration.ofSeconds(7));
+		server.verify();
+	}
+
+	@Test
+	void Retry_After가_상한_60초면_기다린다() {
+		server.expect(requestTo(APPDETAILS))
+				.andRespond(withStatus(HttpStatus.TOO_MANY_REQUESTS).header(HttpHeaders.RETRY_AFTER, "60"));
+		server.expect(requestTo(APPDETAILS)).andRespond(withSuccess("{}", MediaType.APPLICATION_JSON));
+
+		assertThat(client.fetchAppDetails(1245620)).isEqualTo("{}");
+		assertThat(waits).containsExactly(Duration.ofSeconds(60));
+		server.verify();
+	}
+
+	@Test
+	void Retry_After가_상한_60초보다_길면_기다리지_않고_바로_중단한다() {
+		server.expect(requestTo(APPDETAILS))
+				.andRespond(withStatus(HttpStatus.TOO_MANY_REQUESTS).header(HttpHeaders.RETRY_AFTER, "61"));
+
+		assertThatThrownBy(() -> client.fetchAppDetails(1245620))
+				.isInstanceOf(SteamBlockedException.class)
+				.hasMessageContaining("Retry-After 61s");
+		assertThat(waits).isEmpty();
+		assertThat(client.blockStats()).isEqualTo(new SteamClient.BlockStats(1, Duration.ZERO));
+		server.verify();   // 다시 요청하지 않는다
+	}
+
+	@Test
+	void 성공_응답인데_본문이_HTML이나_null이면_차단으로_보고_다시_시도한다() {
+		server.expect(requestTo(APPDETAILS)).andRespond(withSuccess("<!DOCTYPE html><html>Access Denied</html>", MediaType.TEXT_HTML));
+		server.expect(requestTo(APPDETAILS)).andRespond(withSuccess("null", MediaType.APPLICATION_JSON));
+		server.expect(requestTo(APPDETAILS)).andRespond(withSuccess("{}", MediaType.APPLICATION_JSON));
+
+		assertThat(client.fetchAppDetails(1245620)).isEqualTo("{}");
+		assertThat(waits).containsExactly(Duration.ofSeconds(5), Duration.ofSeconds(15));
+		server.verify();
+	}
+
+	@Test
+	void 차단이_아닌_오류는_다시_시도하지_않는다() {
+		server.expect(requestTo(APPDETAILS)).andRespond(withStatus(HttpStatus.NOT_FOUND));
+		server.expect(requestTo(APPDETAILS)).andRespond(withStatus(HttpStatus.INTERNAL_SERVER_ERROR));
+
+		assertThatThrownBy(() -> client.fetchAppDetails(1245620)).isInstanceOf(HttpClientErrorException.NotFound.class);
+		assertThatThrownBy(() -> client.fetchAppDetails(1245620)).isInstanceOf(HttpServerErrorException.class);
+
+		assertThat(waits).isEmpty();
+		assertThat(client.blockStats().responses()).isZero();
+		server.verify();
+	}
+
+	@Test
+	void 차단_집계는_초기화할_수_있다() {
+		server.expect(requestTo(APPDETAILS)).andRespond(withStatus(HttpStatus.TOO_MANY_REQUESTS));
+		server.expect(requestTo(APPDETAILS)).andRespond(withSuccess("{}", MediaType.APPLICATION_JSON));
+		client.fetchAppDetails(1245620);
+
+		client.resetBlockStats();
+
+		assertThat(client.blockStats()).isEqualTo(new SteamClient.BlockStats(0, Duration.ZERO));
 	}
 }

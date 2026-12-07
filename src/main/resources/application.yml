@@ -36,8 +36,13 @@ steam:
   api-base-url: https://api.steampowered.com
   connect-timeout: 5s
   read-timeout: 10s
-  # appdetails 는 비공식 API라 요청 제한(대략 5분 200회)을 고려해 간격을 둔다
-  request-interval: 1500ms
+  # 공식 한도가 없고 알려진 수치(대략 IP당 5분 200회, 비공식)보다 여유 있게 간격을 둔다(2초 = 5분 150회)
+  request-interval: 2000ms
+  # 차단으로 보이는 응답(429, 403, 200인데 본문이 HTML·빈 값·null): Retry-After 를 따르거나 backoff 만큼 기다려 다시 시도하고,
+  # 그래도 막히면 그날 수집을 멈춘다(남은 게임은 요청하지 않음). 분석은 그대로 이어서 돈다
+  block:
+    backoff: [5s, 15s, 45s]      # Retry-After 가 없을 때 대기. 개수 = 재시도 횟수
+    retry-after-max: 60s         # Retry-After 가 이보다 길면 기다리지 않고 바로 멈춘다
   collect:
     enabled: true
     cron: "0 0 1 * * *"   # 매일 01:00 (Asia/Seoul). 수집 → 보관 정리 → 항목 분석(analysis.windows 의 after-collect 창) 순서로 이어서 실행한다

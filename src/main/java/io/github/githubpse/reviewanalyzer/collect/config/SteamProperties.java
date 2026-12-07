@@ -10,6 +10,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  * Steam 수집 설정. 기본값은 application.yml 의 steam.* 에 있다.
  *
  * @param requestInterval Steam 요청 사이 최소 간격 (appdetails 는 비공식 API라 요청 제한을 고려한다)
+ * @param block           차단으로 보이는 응답(429·403 등)을 받았을 때 기다렸다 다시 시도하는 기준
  */
 @ConfigurationProperties("steam")
 public record SteamProperties(
@@ -18,7 +19,32 @@ public record SteamProperties(
 		Duration connectTimeout,
 		Duration readTimeout,
 		Duration requestInterval,
+		Block block,
 		Collect collect) {
+
+	/**
+	 * 차단 응답 처리. 버티기보다 물러서기를 우선한다.
+	 *
+	 * @param backoff       Retry-After 가 없을 때 다시 시도하기 전 대기 시간(차례대로). 개수가 곧 재시도 횟수다
+	 * @param retryAfterMax Retry-After 가 이보다 길면 기다리지 않고 그날 수집을 멈춘다
+	 */
+	public record Block(List<Duration> backoff, Duration retryAfterMax) {
+
+		public Block {
+			if (backoff == null || backoff.isEmpty()) {
+				throw new IllegalArgumentException("steam.block.backoff 는 하나 이상이어야 합니다");
+			}
+			backoff = List.copyOf(backoff);
+			for (Duration wait : backoff) {
+				if (wait.isNegative() || wait.isZero()) {
+					throw new IllegalArgumentException("steam.block.backoff 는 0보다 커야 합니다: " + wait);
+				}
+			}
+			if (retryAfterMax == null || retryAfterMax.isNegative() || retryAfterMax.isZero()) {
+				throw new IllegalArgumentException("steam.block.retry-after-max 는 0보다 커야 합니다: " + retryAfterMax);
+			}
+		}
+	}
 
 	/**
 	 * @param cron           수집 실행 시각 (Asia/Seoul 기준). "-" 면 예약하지 않는다
