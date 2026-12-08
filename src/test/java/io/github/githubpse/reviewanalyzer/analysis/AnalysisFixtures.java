@@ -1,14 +1,11 @@
 package io.github.githubpse.reviewanalyzer.analysis;
 
 import io.github.githubpse.reviewanalyzer.analysis.config.AnalysisProperties;
-import io.github.githubpse.reviewanalyzer.analysis.config.AnalysisProperties.Window;
 import io.github.githubpse.reviewanalyzer.analysis.dto.PendingReview;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
-import java.time.LocalTime;
-import java.util.List;
 import tools.jackson.databind.json.JsonMapper;
 
 /** 분석 테스트 공용. 실제 Ollama 를 부르지 않고 응답 JSON 을 만든다 */
@@ -16,21 +13,21 @@ public final class AnalysisFixtures {
 
 	public static final JsonMapper JSON = JsonMapper.builder().build();
 
-	public static final List<Window> DEFAULT_WINDOWS = List.of(
-			new Window(LocalTime.of(1, 0), LocalTime.of(6, 0), true));
+	public static final Duration MAX_RUN = Duration.ofHours(16);
 
 	private AnalysisFixtures() {
 	}
 
 	public static AnalysisProperties properties(int batchSize, int batchMaxChars, int reviewMaxChars) {
-		return properties(batchSize, batchMaxChars, reviewMaxChars, DEFAULT_WINDOWS, LocalTime.of(6, 30));
+		return properties(true, batchSize, batchMaxChars, reviewMaxChars, MAX_RUN, null, null);
 	}
 
-	public static AnalysisProperties properties(int batchSize, int batchMaxChars, int reviewMaxChars,
-			List<Window> windows, LocalTime backupTime) {
-		return new AnalysisProperties(true, "http://ollama.example", "qwen3.5:27b", "aspect-v4",
+	public static AnalysisProperties properties(boolean enabled, int batchSize, int batchMaxChars, int reviewMaxChars,
+			Duration maxRunDuration, AnalysisProperties.FailureStop failureStop,
+			AnalysisProperties.OldVersions oldVersions) {
+		return new AnalysisProperties(enabled, "http://ollama.example", "qwen3.5:27b", "aspect-v4",
 				Duration.ofSeconds(1), Duration.ofMinutes(5), 16384, "30m", batchSize, batchMaxChars, reviewMaxChars,
-				windows, backupTime, Duration.ofMinutes(30), null, null);
+				maxRunDuration, failureStop, null, oldVersions);
 	}
 
 	/** Ollama /api/chat 응답. content 는 모델이 낸 JSON 문자열 */

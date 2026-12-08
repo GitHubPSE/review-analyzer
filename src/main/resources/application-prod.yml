@@ -19,7 +19,7 @@ analysis:
   enabled: ${ANALYSIS_ENABLED:false}
   # 앱 컨테이너에서 호스트의 Ollama(127.0.0.1:11434)로 접근한다
   base-url: ${OLLAMA_BASE_URL:http://host.docker.internal:11434}
-  backup-time: ${BACKUP_TIME:06:30}
+  max-run-duration: ${ANALYSIS_MAX_RUN_DURATION:16h}
 
 app:
   cors:

@@ -6,7 +6,6 @@ import io.github.githubpse.reviewanalyzer.analysis.dto.PendingReview;
 import io.github.githubpse.reviewanalyzer.analysis.exception.OllamaUnavailableException;
 import io.github.githubpse.reviewanalyzer.analysis.prompt.AspectPrompt;
 import io.github.githubpse.reviewanalyzer.analysis.repository.ReviewAnalysisRepository;
-import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -14,15 +13,15 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.TreeMap;
-import java.util.concurrent.locks.ReentrantLock;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
 /**
- * 아직 분석하지 않은 리뷰를 묶음으로 분석한다. 마감 시각까지, 또는 maxReviews 건까지 돈다.
+ * 아직 분석하지 않은 리뷰를 묶음으로 분석한다. 남은 리뷰가 없을 때까지 돌고, 아래 경우에는 지금 묶음까지만 하고 멈춘다:
+ * 마감 시각(실행 상한)이 지남, maxReviews 건을 채움(시험 실행), 실패율이 기준을 넘음, Ollama 에 요청할 수 없음.
  *
  * <p>묶음은 batch-size 건, 본문 글자 수 합계 batch-max-chars 자 중 먼저 닿는 쪽까지다(1건은 항상 들어간다).
- * 두 실행이 겹치면(예: 시험 실행 중 창 시작) 나중 것은 건너뛴다.
+ * 두 실행이 겹치면(다른 컨테이너의 시험 실행 포함) 나중 것은 건너뛴다({@link AnalysisLock}).
  */
 @Slf4j
 @Component
@@ -36,37 +35,36 @@ public class AnalysisJob {
 	private final AspectPrompt prompt;
 	private final OldVersionCleaner oldVersionCleaner;
 	private final AnalysisProperties properties;
-	private final Clock clock;
-	private final ReentrantLock lock = new ReentrantLock();
+	private final AnalysisLock lock;
 
 	public AnalysisJob(ReviewAnalysisRepository analysisRepository, ReviewBatchAnalyzer analyzer, AspectPrompt prompt,
-			OldVersionCleaner oldVersionCleaner, AnalysisProperties properties, Clock clock) {
+			OldVersionCleaner oldVersionCleaner, AnalysisProperties properties, AnalysisLock lock) {
 		this.analysisRepository = analysisRepository;
 		this.analyzer = analyzer;
 		this.prompt = prompt;
 		this.oldVersionCleaner = oldVersionCleaner;
 		this.properties = properties;
-		this.clock = clock;
+		this.lock = lock;
 	}
 
 	/**
-	 * @param trigger    로그에 남길 실행 이유(수집 뒤, 예약 창, 시험 실행)
-	 * @param deadline   이 시각이 지나면 새 요청을 보내지 않는다
+	 * @param trigger    로그에 남길 실행 이유(수집 뒤, 시험 실행)
+	 * @param deadline   이 시각이 지나면 새 요청을 보내지 않는다(실행 상한)
 	 * @param maxReviews 이번 실행에서 분석할 최대 리뷰 수
 	 */
 	public Result run(String trigger, Instant deadline, int maxReviews) {
-		if (!lock.tryLock()) {
-			log.warn("[analysis] 이미 실행 중이라 건너뜀 실행={}", trigger);
+		Optional<AnalysisLock.Held> held = lock.tryAcquire();
+		if (held.isEmpty()) {
+			log.warn("[analysis] 다른 분석이 실행 중이라 건너뜀 실행={}", trigger);
 			return Result.skipped();
 		}
-		try {
+		try (AnalysisLock.Held ignored = held.get()) {
 			Result result = doRun(trigger, deadline, maxReviews);
-			if (properties.oldVersions().autoDelete() && result.stopReason() != StopReason.ERROR) {
+			if (properties.oldVersions().autoDelete() && result.stopReason() != StopReason.ERROR
+					&& result.stopReason() != StopReason.FAILURE_RATE) {
 				oldVersionCleaner.deleteIfComplete("자동");
 			}
 			return result;
-		} finally {
-			lock.unlock();
 		}
 	}
 
@@ -76,28 +74,28 @@ public class AnalysisJob {
 	 * @return 건너뛰었으면 비어 있다
 	 */
 	public Optional<OldVersionCleaner.Result> deleteOldVersions(String trigger) {
-		if (!lock.tryLock()) {
+		Optional<AnalysisLock.Held> held = lock.tryAcquire();
+		if (held.isEmpty()) {
 			log.warn("[analysis] 분석 중이라 예전 버전 삭제를 건너뜀 실행={}", trigger);
 			return Optional.empty();
 		}
-		try {
+		try (AnalysisLock.Held ignored = held.get()) {
 			return Optional.of(oldVersionCleaner.deleteIfComplete(trigger));
-		} finally {
-			lock.unlock();
 		}
 	}
 
 	private Result doRun(String trigger, Instant deadline, int maxReviews) {
 		long startedAt = System.nanoTime();
 		String version = properties.promptVersion();
-		log.info("[analysis] 시작 실행={} 마감={} 모델={} 프롬프트={} 남은리뷰={}건", trigger, deadline,
-				properties.model(), version, analysisRepository.countPending(version));
+		log.info("[analysis] 시작 실행={} 상한={} 마감={} 모델={} 프롬프트={} 남은리뷰={}건", trigger,
+				formatElapsed(properties.maxRunDuration()), deadline, properties.model(), version, analysisRepository.countPending(version));
 
 		int succeeded = 0;
 		int failed = 0;
 		int requests = 0;
 		OllamaUsage usage = OllamaUsage.ZERO;
 		Map<String, Integer> ignoredMixed = new TreeMap<>();
+		RecentOutcomes recent = new RecentOutcomes(properties.failureStop().recentReviews());
 		StopReason stop = StopReason.DONE;
 		loop:
 		while (succeeded + failed < maxReviews) {
@@ -128,6 +126,14 @@ public class AnalysisJob {
 					stop = StopReason.DEADLINE;
 					break loop;
 				}
+				recent.add(outcome.succeeded(), outcome.failed());
+				if (properties.failureStop().shouldStop(recent.succeeded(), recent.failed())) {
+					log.error("[analysis] 최근 실패율이 기준을 넘어 중단 최근성공={} 최근실패={} 기준={}% 최근={}건",
+							recent.succeeded(), recent.failed(), properties.failureStop().maxRate(),
+							properties.failureStop().recentReviews());
+					stop = StopReason.FAILURE_RATE;
+					break loop;
+				}
 			}
 		}
 		if (stop == StopReason.DONE && succeeded + failed >= maxReviews) {
@@ -135,10 +141,11 @@ public class AnalysisJob {
 		}
 
 		long remaining = analysisRepository.countPending(version);
-		log.info("[analysis] 완료 실행={} 성공={} 실패={} 남음={} 요청={}회 입력={}토큰({}/s) 출력={}토큰({}/s) 중단사유={} 소요={}s mixed 무시={}",
-				trigger, succeeded, failed, remaining, requests, usage.promptTokens(),
-				format(usage.promptTokensPerSecond()), usage.outputTokens(), format(usage.outputTokensPerSecond()),
-				stop.label, Duration.ofNanos(System.nanoTime() - startedAt).toSeconds(), formatIgnored(ignoredMixed));
+		log.info("[analysis] 완료 실행={} 끝난이유={} 성공={} 실패={} 실패율={}% 남음={} 요청={}회 입력={}토큰({}/s) 출력={}토큰({}/s) 소요={} mixed 무시={}",
+				trigger, stop.label, succeeded, failed, format(failureRate(succeeded, failed)), remaining, requests,
+				usage.promptTokens(), format(usage.promptTokensPerSecond()), usage.outputTokens(),
+				format(usage.outputTokensPerSecond()), formatElapsed(Duration.ofNanos(System.nanoTime() - startedAt)),
+				formatIgnored(ignoredMixed));
 		return new Result(succeeded, failed, remaining, stop);
 	}
 
@@ -185,12 +192,22 @@ public class AnalysisJob {
 		return total + "건 " + ignoredMixed.toString().replace('{', '(').replace('}', ')');
 	}
 
-	private static String format(double perSecond) {
-		return String.format("%.1f", perSecond);
+	static double failureRate(int succeeded, int failed) {
+		int processed = succeeded + failed;
+		return processed == 0 ? 0 : failed * 100.0 / processed;
+	}
+
+	/** 예: "3h05m12s" */
+	static String formatElapsed(Duration elapsed) {
+		return "%dh%02dm%02ds".formatted(elapsed.toHours(), elapsed.toMinutesPart(), elapsed.toSecondsPart());
+	}
+
+	private static String format(double value) {
+		return String.format("%.1f", value);
 	}
 
 	public enum StopReason {
-		DONE("완료"), DEADLINE("시간"), LIMIT("건수"), ERROR("오류"), SKIPPED("실행중");
+		DONE("다 끝남"), DEADLINE("상한"), LIMIT("건수"), FAILURE_RATE("실패율"), ERROR("오류"), SKIPPED("실행 중");
 
 		private final String label;
 
