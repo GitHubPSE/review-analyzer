@@ -23,7 +23,7 @@ import org.springframework.stereotype.Component;
  *   <li>응답 형식이 어긋나면(AnalysisResponseException) 묶음을 반으로 나눠 다시 요청한다.
  *       1건까지 나눠도 실패하면 그 리뷰만 FAILED 로 기록한다.</li>
  *   <li>Ollama 에 요청할 수 없으면(OllamaUnavailableException) 기록하지 않고 그대로 던진다. 이번 분석을 멈춘다.</li>
- *   <li>요청마다 마감 시각을 확인한다. 지났으면 남은 리뷰를 기록하지 않고 멈춘다(다음 창에서 다시 분석).</li>
+ *   <li>요청마다 마감 시각을 확인한다. 지났으면 남은 리뷰를 기록하지 않고 멈춘다(다음 날 다시 분석).</li>
  * </ul>
  * 요청 1회가 성공할 때마다 바로 저장하므로, 중간에 멈춰도 끝난 결과는 남는다.
  */

@@ -15,7 +15,7 @@ import org.springframework.stereotype.Component;
 /**
  * 하루 한 번 수집 실행. 시각은 steam.collect.cron (Asia/Seoul 기준).
  * 순서는 수집 → 보관 기간 정리 → 항목 분석.
- * 분석은 정리가 끝난 시각이 after-collect 창 안일 때만, 창이 끝날 때까지 돈다. 앞 단계가 실패해도 다음 단계는 돈다.
+ * 분석은 남은 리뷰가 없을 때까지(최대 analysis.max-run-duration) 돈다. 앞 단계가 실패해도 다음 단계는 돈다.
  * steam.collect.run-on-startup=true 면 기동 직후 같은 순서로 한 번 더 돈다(수동 수집).
  * 두 실행이 겹치면 나중 것은 건너뛴다. steam.collect.enabled=false 면 등록되지 않는다.
  */

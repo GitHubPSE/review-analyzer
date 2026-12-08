@@ -12,9 +12,7 @@ import io.github.githubpse.reviewanalyzer.analysis.AnalysisFixtures;
 import io.github.githubpse.reviewanalyzer.analysis.config.AnalysisProperties;
 import io.github.githubpse.reviewanalyzer.analysis.prompt.AspectPrompt;
 import io.github.githubpse.reviewanalyzer.analysis.repository.ReviewAnalysisRepository;
-import java.time.Clock;
 import java.time.Instant;
-import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
@@ -56,13 +54,10 @@ class AnalysisJobOldVersionTest {
 	}
 
 	private AnalysisJob job(boolean autoDelete) {
-		AnalysisProperties base = AnalysisFixtures.properties(20, 10000, 3000);
-		AnalysisProperties properties = new AnalysisProperties(base.enabled(), base.baseUrl(), base.model(),
-				base.promptVersion(), base.connectTimeout(), base.requestTimeout(), base.numCtx(), base.keepAlive(),
-				base.batchSize(), base.batchMaxChars(), base.reviewMaxChars(), base.windows(), base.backupTime(),
-				base.backupDuration(), base.manual(), new AnalysisProperties.OldVersions(autoDelete, false, 5));
+		AnalysisProperties properties = AnalysisFixtures.properties(true, 20, 10000, 3000, AnalysisFixtures.MAX_RUN,
+				null, new AnalysisProperties.OldVersions(autoDelete, false, 5));
 		given(repository.findPending(anyString(), anyInt())).willReturn(List.of());   // 분석할 리뷰 없음 → 바로 완료
 		return new AnalysisJob(repository, mock(ReviewBatchAnalyzer.class), new AspectPrompt(properties), cleaner,
-				properties, Clock.fixed(NOW, ZoneOffset.UTC));
+				properties, AnalysisJobStopTest.freeLock());
 	}
 }
