@@ -2,10 +2,9 @@ import { ExternalLink } from 'lucide-react'
 import type { GameDetail } from '@/api/types'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { ChartRankBadge } from '@/features/games/ChartRankBadge'
 import { GameImage } from '@/features/games/GameImage'
 import { KoreanSupportBadges } from '@/features/games/KoreanSupportBadges'
-import { formatCount } from '@/lib/format'
+import { StoreRankBadge } from '@/features/games/StoreRankBadge'
 import { decodeHtmlEntities } from '@/lib/text'
 
 export function GameInfo({ game }: { game: GameDetail }) {
@@ -20,18 +19,18 @@ export function GameInfo({ game }: { game: GameDetail }) {
           {game.status === 'COLLECTING' && <Badge variant="outline">수집 중</Badge>}
           {game.comingSoon && <Badge variant="secondary">출시 예정</Badge>}
         </div>
-        {game.rank !== null ? (
+        {game.storeRank !== null ? (
           <p className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
-            <ChartRankBadge rank={game.rank} peakPlayers={game.chartPeakPlayers} />
-            {game.chartPeakPlayers !== null && <span>최고 동시접속 {formatCount(game.chartPeakPlayers)}명</span>}
+            <StoreRankBadge rank={game.storeRank} />
           </p>
         ) : game.free ? (
           <p className="text-sm text-muted-foreground">
-            무료 게임은 목록(Steam 전 세계 동시접속 순위의 유료 게임)에 포함하지 않아 리뷰를 더 이상 갱신하지 않습니다.
+            무료 게임은 Steam 최고 인기 순위 상위권일 때만 목록에 보여 주고, 지금은 그 밖이라 리뷰를 더 이상 갱신하지
+            않습니다.
           </p>
         ) : (
           <p className="text-sm text-muted-foreground">
-            현재 Steam 전 세계 동시접속 순위 TOP 밖이라 목록에 보이지 않고, 리뷰는 더 이상 갱신하지 않습니다. 가격은
+            현재 Steam 최고 인기 순위의 유료 TOP 밖이라 목록에 보이지 않고, 리뷰는 더 이상 갱신하지 않습니다. 가격은
             계속 수집합니다.
           </p>
         )}

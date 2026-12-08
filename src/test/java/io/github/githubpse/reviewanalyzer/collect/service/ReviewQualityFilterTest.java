@@ -82,7 +82,7 @@ class ReviewQualityFilterTest {
 				List.of("english", "koreana"), 50, 365, 7, 365, quality);
 		SteamProperties properties = new SteamProperties("https://store", "https://api", Duration.ofSeconds(5),
 				Duration.ofSeconds(10), Duration.ZERO,
-				new SteamProperties.Block(List.of(Duration.ofSeconds(5)), Duration.ofSeconds(60)), new SteamProperties.Collect(true, "-", false, 50, Set.of(), review));
+				new SteamProperties.Block(List.of(Duration.ofSeconds(5)), Duration.ofSeconds(60)), new SteamProperties.Collect(true, "-", false, 50, 100, 300, 50, Set.of(), review));
 		return new ReviewQualityFilter(properties);
 	}
 

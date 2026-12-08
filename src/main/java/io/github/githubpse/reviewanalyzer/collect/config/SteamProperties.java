@@ -49,16 +49,30 @@ public record SteamProperties(
 	/**
 	 * @param cron           수집 실행 시각 (Asia/Seoul 기준). "-" 면 예약하지 않는다
 	 * @param runOnStartup   true 면 기동이 끝난 뒤 수집 → 보관 정리를 한 번 실행한다(수동 수집)
-	 * @param topGames       Steam 최고 동시접속자 차트에서 정보·가격·리뷰를 전부 수집할 게임 수(비게임 앱 제외).
-	 *                       차트가 100개만 주므로 비게임 앱을 빼면 이 값을 다 채우지 못할 수 있다
+	 * @param topGames       Steam 상점 한국 "최고 인기" 순위에서 정보·가격·리뷰를 전부 수집할 유료 게임 수
+	 * @param freeMaxRank    무료 게임은 전체 순위 이 위 안에 있을 때만 순위를 기록하고 리뷰를 수집한다
+	 * @param maxRank        순위는 이 위까지만 본다. 유료 게임이 topGames 개 차지 않아도 여기서 멈춘다
+	 * @param pageSize       순위 페이지 1번에 받는 개수
 	 * @param excludedAppIds Steam 이 type=game 으로 분류하지만 게임이 아닌 앱(예: Wallpaper Engine).
 	 *                       수집하지 않고 TOP 자리도 세지 않는다. 이미 수집한 데이터는 남는다
 	 */
-	public record Collect(boolean enabled, String cron, boolean runOnStartup, int topGames, Set<Long> excludedAppIds, Review review) {
+	public record Collect(boolean enabled, String cron, boolean runOnStartup, int topGames, int freeMaxRank,
+			int maxRank, int pageSize, Set<Long> excludedAppIds, Review review) {
 
 		public Collect {
 			if (topGames < 1) {
 				throw new IllegalArgumentException("steam.collect.top-games 는 1 이상이어야 합니다: " + topGames);
+			}
+			if (freeMaxRank < 0) {
+				throw new IllegalArgumentException("steam.collect.free-max-rank 는 0 이상이어야 합니다: " + freeMaxRank);
+			}
+			// 유료 topGames 개는 적어도 topGames 위까지 봐야 찬다
+			if (maxRank < topGames || maxRank < freeMaxRank) {
+				throw new IllegalArgumentException("steam.collect.max-rank 는 top-games(" + topGames + "), free-max-rank("
+						+ freeMaxRank + ") 이상이어야 합니다: " + maxRank);
+			}
+			if (pageSize < 1) {
+				throw new IllegalArgumentException("steam.collect.page-size 는 1 이상이어야 합니다: " + pageSize);
 			}
 			excludedAppIds = excludedAppIds == null ? Set.of() : Set.copyOf(excludedAppIds);
 		}

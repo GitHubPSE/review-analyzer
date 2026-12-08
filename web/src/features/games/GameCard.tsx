@@ -5,11 +5,11 @@ import { Card, CardContent } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import { formatCount } from '@/lib/format'
 import { decodeHtmlEntities } from '@/lib/text'
-import { ChartRankBadge } from './ChartRankBadge'
 import { GameImage } from './GameImage'
 import { KoreanSupportBadges } from './KoreanSupportBadges'
 import { PriceTag } from './PriceTag'
 import { ReviewScoreBadge } from './ReviewScoreBadge'
+import { StoreRankBadge } from './StoreRankBadge'
 
 export function GameCard({ game }: { game: GameSummary }) {
   const name = game.name ? decodeHtmlEntities(game.name) : `Steam 앱 ${game.steamAppId}`
@@ -23,9 +23,13 @@ export function GameCard({ game }: { game: GameSummary }) {
         <div className="relative">
           <GameImage src={game.headerImageUrl} alt="" />
           {game.rank !== null && (
-            <ChartRankBadge
+            <StoreRankBadge
               rank={game.rank}
-              peakPlayers={game.chartPeakPlayers}
+              title={
+                game.storeRank !== null && game.storeRank !== game.rank
+                  ? `Steam 최고 인기 ${game.storeRank}위`
+                  : undefined
+              }
               className="absolute top-2 left-2 shadow-sm"
               compact
             />

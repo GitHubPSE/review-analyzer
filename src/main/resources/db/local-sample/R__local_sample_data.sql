@@ -3,13 +3,14 @@
 -- Steam 을 부르지 않는다. 게임 정보는 실제 Steam 앱을 참고했지만 리뷰 글은 모두 지어낸 샘플이다.
 -- 반복 마이그레이션이라 이 파일을 고치면 다음 기동 때 샘플 게임을 지우고 다시 넣는다.
 --
--- 화면 개발용 경우
+-- 화면 개발용 경우. 순위는 상점 순위(store_rank)라 번호가 건너뛴다(4·6위는 수집하지 않은 줄이라고 가정)
+--   무료 포함 목록은 1·2·3·5·7위, 유료만 보면 1~4위로 다시 매긴다
 --   1위 ELDEN RING      : 할인 중, 가격 이력 6건, 한국어 리뷰 25건(무한 스크롤 2페이지), 긴 리뷰·BBCode·스포일러·이모지·
 --                         도움이 됨 수가 같은 리뷰·비추천, 영어 리뷰 3건(목록에 나오지 않아야 함)
 --   2위 Baldur's Gate 3 : 한국어 리뷰 10건 + 영어 5건, 가격 이력 3건
---   3위 Stardew Valley  : 영어 리뷰만 있음 → 한국어 리뷰 없음 화면
---   4위 Counter-Strike 2: 무료 게임, 가격 이력 없음, 한국어 리뷰 12건
---   5위 (수집 중)        : 이름·이미지·평가가 없는 수집 중 카드
+--   3위 Counter-Strike 2: 무료 게임, 가격 이력 없음, 한국어 리뷰 12건
+--   5위 Stardew Valley  : 영어 리뷰만 있음 → 한국어 리뷰 없음 화면
+--   7위 (수집 중)        : 이름·이미지·평가가 없는 수집 중 카드
 
 DELETE FROM review WHERE game_id IN (SELECT id FROM game WHERE steam_app_id IN (1245620, 1086940, 413150, 730, 1091500));
 DELETE FROM game_price_history WHERE game_id IN (SELECT id FROM game WHERE steam_app_id IN (1245620, 1086940, 413150, 730, 1091500));
@@ -17,31 +18,31 @@ DELETE FROM game WHERE steam_app_id IN (1245620, 1086940, 413150, 730, 1091500);
 
 INSERT INTO game (steam_app_id, name, short_description, header_image_url, korean_text_supported, korean_voice_supported,
                   release_date_text, release_date, coming_soon, is_free, review_score, total_positive, total_negative,
-                  total_reviews, last_synced_at, helpful_reviews_synced_at, app_type, chart_rank, chart_peak_players,
-                  chart_ranked_at)
+                  total_reviews, last_synced_at, helpful_reviews_synced_at, app_type, store_rank,
+                  store_ranked_at)
 VALUES
     (1245620, 'ELDEN RING',
      '새로운 판타지 액션 RPG. 일어서라, 빛바랜 자여. 은총에 이끌려 엘든 링의 힘을 손에 넣고, 엘든 로드가 되어라.',
      'https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/1245620/header.jpg',
      true, false, '2022년 2월 25일', '2022-02-25', false, false, 8, 720000, 80000, 800000,
-     now() - interval '3 hours', now() - interval '2 days', 'game', 1, 312000, now() - interval '3 hours'),
+     now() - interval '3 hours', now() - interval '2 days', 'game', 1, now() - interval '3 hours'),
     (1086940, 'Baldur''s Gate 3',
      '동료를 모으고 포가튼 렐름으로 돌아가 우정과 배신, 희생과 생존, 그리고 절대 권력의 유혹이 담긴 이야기를 펼치세요.',
      'https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/1086940/header.jpg',
      true, false, '2023년 8월 3일', '2023-08-03', false, false, 9, 610000, 20000, 630000,
-     now() - interval '3 hours', now() - interval '5 days', 'game', 2, 145000, now() - interval '3 hours'),
+     now() - interval '3 hours', now() - interval '5 days', 'game', 2, now() - interval '3 hours'),
     (413150, 'Stardew Valley',
      '할아버지에게 물려받은 낡은 농장에서 새 삶을 시작하세요. 작은 도구와 동전 몇 개로 땅을 일구고 마을 사람들과 어울려 보세요.',
      'https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/413150/header.jpg',
      true, false, '2016년 2월 27일', '2016-02-27', false, false, 9, 590000, 9000, 599000,
-     now() - interval '3 hours', now() - interval '1 days', 'game', 3, 98000, now() - interval '3 hours'),
+     now() - interval '3 hours', now() - interval '1 days', 'game', 5, now() - interval '3 hours'),
     (730, 'Counter-Strike 2',
      '20년 넘게 수백만 명의 플레이어가 즐겨 온 Counter-Strike의 다음 장이 시작됩니다.',
      'https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/730/header.jpg',
      true, false, '2012년 8월 21일', '2012-08-21', false, true, 7, 7100000, 1100000, 8200000,
-     now() - interval '3 hours', now() - interval '3 days', 'game', 4, 1500000, now() - interval '3 hours'),
+     now() - interval '3 hours', now() - interval '3 days', 'game', 3, now() - interval '3 hours'),
     (1091500, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
-     NULL, NULL, NULL, 5, 87000, now() - interval '3 hours');
+     NULL, NULL, NULL, 7, now() - interval '3 hours');
 
 -- 가격: Steam 원본 단위(KRW x 100). 무료 게임과 수집 중 게임은 이력이 없다
 INSERT INTO game_price_history (game_id, currency, initial_price, final_price, discount_percent, collected_date)

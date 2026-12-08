@@ -4,8 +4,9 @@ import type { AspectSummary, GameDetail, GameSummary, ReviewPage } from './types
 /** 리뷰 한 번에 받는 개수. 백엔드 기본값과 같다(최대 50) */
 export const REVIEW_PAGE_SIZE = 20
 
-export function fetchGames(signal?: AbortSignal): Promise<GameSummary[]> {
-  return api.get('/api/games', undefined, signal)
+/** includeFree가 true면 상점 순위 상위권(free-max-rank 이내)의 유료·무료, false면 유료 게임만 */
+export function fetchGames(includeFree: boolean, signal?: AbortSignal): Promise<GameSummary[]> {
+  return api.get('/api/games', { includeFree: String(includeFree) }, signal)
 }
 
 export function fetchGame(gameId: number, signal?: AbortSignal): Promise<GameDetail> {

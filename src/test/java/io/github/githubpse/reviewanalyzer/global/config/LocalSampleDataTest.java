@@ -29,9 +29,9 @@ class LocalSampleDataTest {
 	String promptVersion;
 
 	@Test
-	void 게임_5개가_순위_1위부터_5위까지_들어간다() {
-		assertThat(jdbc.queryForList("SELECT chart_rank FROM game ORDER BY chart_rank", Integer.class))
-				.containsExactly(1, 2, 3, 4, 5);
+	void 게임_5개가_건너뛰는_상점_순위로_들어간다() {
+		assertThat(jdbc.queryForList("SELECT store_rank FROM game ORDER BY store_rank", Integer.class))
+				.containsExactly(1, 2, 3, 5, 7);
 	}
 
 	@Test

@@ -46,7 +46,7 @@ class ReviewRetentionServiceTest {
 				retentionDays, new SteamProperties.Quality(Map.of("koreana", 15), 0.3, 0));
 		SteamProperties properties = new SteamProperties("https://store", "https://api", Duration.ofSeconds(5),
 				Duration.ofSeconds(10), Duration.ZERO,
-				new SteamProperties.Block(List.of(Duration.ofSeconds(5)), Duration.ofSeconds(60)), new SteamProperties.Collect(true, "-", false, 50, Set.of(), review));
+				new SteamProperties.Block(List.of(Duration.ofSeconds(5)), Duration.ofSeconds(60)), new SteamProperties.Collect(true, "-", false, 50, 100, 300, 50, Set.of(), review));
 		return new ReviewRetentionService(reviewRepository, properties, Clock.fixed(NOW, ZoneOffset.UTC));
 	}
 }

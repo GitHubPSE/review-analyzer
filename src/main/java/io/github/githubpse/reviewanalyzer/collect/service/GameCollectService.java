@@ -55,7 +55,12 @@ public class GameCollectService {
 		this.clock = clock;
 	}
 
-	public CollectOutcome collect(Game game) {
+	/**
+	 * 순위에 든 게임 1개: 정보·가격·리뷰.
+	 *
+	 * @param freeAllowed 무료 게임도 리뷰까지 받을지(전체 순위 free-max-rank 위 안). false 면 무료 게임은 정보만 저장한다
+	 */
+	public CollectOutcome collect(Game game, boolean freeAllowed) {
 		long appId = game.getSteamAppId();
 		Instant now = clock.instant();
 		LocalDate today = LocalDate.ofInstant(now, COLLECT_ZONE);
@@ -67,11 +72,12 @@ public class GameCollectService {
 					appId, details.name(), details.type());
 			return CollectOutcome.SKIPPED_NOT_GAME;
 		}
-		if (Boolean.TRUE.equals(details.free())) {
-			log.info("[collect] 무료 게임 제외 appId={} name={}", appId, details.name());
+		boolean free = Boolean.TRUE.equals(details.free());
+		if (free && !freeAllowed) {
+			log.info("[collect] 순위 밖 무료 게임 제외 appId={} name={}", appId, details.name());
 			return CollectOutcome.SKIPPED_FREE;
 		}
-		if (details.price() == null) {
+		if (!free && details.price() == null) {
 			log.info("[collect] 한국 가격 없음 제외 appId={} name={} 출시예정={} (출시 전·묶음 판매·판매 중단 등)",
 					appId, details.name(), details.comingSoon());
 			return CollectOutcome.SKIPPED_NO_PRICE;
@@ -88,9 +94,9 @@ public class GameCollectService {
 		ReviewSummary summary = reviewPageParser.parseSummary(steamClient.fetchReviewSummary(appId));
 		int reviewsSaved = writer.saveReviews(game.getId(), summary, accepted, now, helpfulDue);
 
-		log.info("[collect] 성공 appId={} name={} 가격저장={} 도움이됨수집={} 신규리뷰={}건 품질제외={}건",
-				appId, details.name(), priceSaved, helpfulDue, reviewsSaved, fetched.size() - accepted.size());
-		return CollectOutcome.COLLECTED;
+		log.info("[collect] 성공 appId={} name={} 무료={} 가격저장={} 도움이됨수집={} 신규리뷰={}건 품질제외={}건",
+				appId, details.name(), free, priceSaved, helpfulDue, reviewsSaved, fetched.size() - accepted.size());
+		return free ? CollectOutcome.COLLECTED_FREE : CollectOutcome.COLLECTED;
 	}
 
 	/**
