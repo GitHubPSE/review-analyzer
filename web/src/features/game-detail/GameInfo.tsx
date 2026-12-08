@@ -25,7 +25,7 @@ export function GameInfo({ game }: { game: GameDetail }) {
           </p>
         ) : game.free ? (
           <p className="text-sm text-muted-foreground">
-            무료 게임은 Steam 최고 인기 100위 안일 때만 목록에 보여 주고, 지금은 순위 밖이라 리뷰를 더 이상 갱신하지
+            무료 게임은 Steam 최고 인기 순위 상위권일 때만 목록에 보여 주고, 지금은 그 밖이라 리뷰를 더 이상 갱신하지
             않습니다.
           </p>
         ) : (

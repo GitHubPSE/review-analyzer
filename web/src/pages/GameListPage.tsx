@@ -41,8 +41,8 @@ export function GameListPage() {
           </h1>
           <p className="text-sm text-muted-foreground">
             {includeFree
-              ? 'Steam 상점(한국)의 최고 인기 순위 100위입니다. 순위 번호는 상점과 같습니다.'
-              : 'Steam 상점(한국)의 최고 인기 순위에서 유료 게임 100개를 골라 1위부터 다시 매겼습니다.'}
+              ? 'Steam 상점(한국)의 최고 인기 순위입니다. 순위 번호는 상점과 같습니다.'
+              : 'Steam 상점(한국)의 최고 인기 순위에서 유료 게임만 골라 1위부터 다시 매겼습니다.'}
           </p>
         </div>
         <label className="flex cursor-pointer items-center gap-2 text-sm select-none">
