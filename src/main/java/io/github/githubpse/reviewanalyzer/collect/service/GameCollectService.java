@@ -1,6 +1,7 @@
 package io.github.githubpse.reviewanalyzer.collect.service;
 
 import io.github.githubpse.reviewanalyzer.catalog.entity.Game;
+import io.github.githubpse.reviewanalyzer.collect.client.ReviewPurchaseType;
 import io.github.githubpse.reviewanalyzer.collect.client.ReviewSort;
 import io.github.githubpse.reviewanalyzer.collect.client.SteamClient;
 import io.github.githubpse.reviewanalyzer.collect.config.SteamProperties;
@@ -24,7 +25,8 @@ import org.springframework.stereotype.Service;
  * 게임 1개 수집: Steam 호출 → 파싱 → 저장. 실패하면 예외를 그대로 던지고 CollectJob 이 격리한다.
  *
  * <p>리뷰는 언어마다 "도움이 됨 순"만 주기마다(처음 등록 시 즉시) 받고, 품질 기준에 못 미치는 리뷰는 저장하지 않는다.
- * 리뷰 요약은 전체 언어 기준으로 매일 별도 요청한다.
+ * 리뷰 요약은 전체 언어 기준으로 매일 별도 요청한다. 리뷰와 요약 모두 무료 게임은 전체, 유료 게임은 Steam 구매 기준이다.
+ * 도움이 됨 순 차례인데 Steam 이 리뷰를 0건 돌려주면 수집 완료로 기록하지 않고 다음 날 다시 시도한다.
  */
 @Slf4j
 @Service
@@ -83,19 +85,27 @@ public class GameCollectService {
 			return CollectOutcome.SKIPPED_NO_PRICE;
 		}
 
+		ReviewPurchaseType purchaseType = ReviewPurchaseType.of(free);
 		boolean helpfulDue = isHelpfulDue(game, today);
 		List<ReviewItem> fetched = new ArrayList<>();
 		if (helpfulDue) {
 			for (String language : reviewConfig.languages()) {
-				fetched.addAll(fetchHelpfulReviews(appId, language, reviewConfig.helpfulCount()));
+				fetched.addAll(fetchHelpfulReviews(appId, language, purchaseType, reviewConfig.helpfulCount()));
 			}
 		}
+		// Steam 이 0건을 돌려줬으면 완료로 기록하지 않는다(품질 기준으로만 0건이면 다시 받아도 같으니 완료로 기록한다)
+		boolean noReviews = helpfulDue && fetched.isEmpty();
 		List<ReviewItem> accepted = fetched.stream().filter(qualityFilter::accepts).toList();
-		ReviewSummary summary = reviewPageParser.parseSummary(steamClient.fetchReviewSummary(appId));
-		int reviewsSaved = writer.saveReviews(game.getId(), summary, accepted, now, helpfulDue);
+		ReviewSummary summary = reviewPageParser.parseSummary(steamClient.fetchReviewSummary(appId, purchaseType));
+		int reviewsSaved = writer.saveReviews(game.getId(), summary, accepted, now, helpfulDue && !noReviews);
 
 		log.info("[collect] 성공 appId={} name={} 무료={} 가격저장={} 도움이됨수집={} 신규리뷰={}건 품질제외={}건",
 				appId, details.name(), free, priceSaved, helpfulDue, reviewsSaved, fetched.size() - accepted.size());
+		if (noReviews) {
+			log.warn("[collect] 도움순 리뷰 0건 appId={} name={} 구매기준={} (수집 완료로 기록하지 않고 다음 날 다시 시도)",
+					appId, details.name(), purchaseType);
+			return free ? CollectOutcome.COLLECTED_FREE_NO_REVIEWS : CollectOutcome.COLLECTED_NO_REVIEWS;
+		}
 		return free ? CollectOutcome.COLLECTED_FREE : CollectOutcome.COLLECTED;
 	}
 
@@ -133,13 +143,14 @@ public class GameCollectService {
 	}
 
 	/** 한 언어의 "도움이 됨 순" 리뷰를 limit 건까지 받는다. */
-	private List<ReviewItem> fetchHelpfulReviews(long appId, String language, int limit) {
+	private List<ReviewItem> fetchHelpfulReviews(long appId, String language, ReviewPurchaseType purchaseType,
+			int limit) {
 		List<ReviewItem> items = new ArrayList<>();
 		String cursor = FIRST_CURSOR;
 		while (items.size() < limit) {
 			int pageSize = Math.min(limit - items.size(), MAX_PAGE_SIZE);
 			ReviewPage page = reviewPageParser.parse(
-					steamClient.fetchReviews(appId, language, ReviewSort.HELPFUL, cursor, pageSize));
+					steamClient.fetchReviews(appId, language, ReviewSort.HELPFUL, purchaseType, cursor, pageSize));
 			List<ReviewItem> reviews = page.reviews();
 			items.addAll(reviews.subList(0, Math.min(reviews.size(), limit - items.size())));
 

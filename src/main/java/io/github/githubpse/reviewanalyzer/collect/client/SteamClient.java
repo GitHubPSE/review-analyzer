@@ -73,14 +73,16 @@ public class SteamClient {
 
 	/**
 	 * 한 언어의 리뷰를 한 페이지 가져온다.
-	 * 언어는 languages[0], 정렬은 filter(숫자 enum)로 지정한다. "도움이 됨 순"이면 day_range 를 붙인다.
+	 * 언어는 languages[0], 정렬은 filter(숫자 enum), 구매 경로는 purchase_type 으로 지정한다. "도움이 됨 순"이면 day_range 를 붙인다.
 	 */
-	public String fetchReviews(long appId, String language, ReviewSort sort, String cursor, int pageSize) {
+	public String fetchReviews(long appId, String language, ReviewSort sort, ReviewPurchaseType purchaseType,
+			String cursor, int pageSize) {
 		UriComponentsBuilder builder = UriComponentsBuilder.fromUriString(properties.apiBaseUrl())
 				.path(REVIEWS_PATH)
 				.queryParam("appid", appId)
 				.queryParam("languages[0]", language)
-				.queryParam("filter", sort.filterValue());
+				.queryParam("filter", sort.filterValue())
+				.queryParam("purchase_type", purchaseType.value());
 		if (sort == ReviewSort.HELPFUL) {
 			builder.queryParam("day_range", properties.collect().review().helpfulDayRange());
 		}
@@ -97,12 +99,13 @@ public class SteamClient {
 	 * 전체 언어 기준 리뷰 요약(query_summary)용 요청. 스토어 표시값과 같은 기준이다.
 	 * num_per_page=0 은 기본값(20)으로 처리되므로 1 로 요청하고, 함께 오는 리뷰 1건은 쓰지 않는다.
 	 */
-	public String fetchReviewSummary(long appId) {
+	public String fetchReviewSummary(long appId, ReviewPurchaseType purchaseType) {
 		URI uri = UriComponentsBuilder.fromUriString(properties.apiBaseUrl())
 				.path(REVIEWS_PATH)
 				.queryParam("appid", appId)
 				.queryParam("languages[0]", "all")
 				.queryParam("filter", ReviewSort.RECENT.filterValue())
+				.queryParam("purchase_type", purchaseType.value())
 				.queryParam("num_per_page", 1)
 				.encode()
 				.build()

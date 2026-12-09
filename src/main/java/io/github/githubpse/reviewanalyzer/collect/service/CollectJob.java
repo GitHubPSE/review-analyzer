@@ -89,7 +89,11 @@ public class CollectJob {
 						+ " | 순위밖 정보·가격 성공={} 실패={} | 차단응답={}회 대기={}s 중단={} | 소요={}s",
 				top.succeeded, top.free, top.skipped, top.failed, priceOnly.succeeded, priceOnly.failed,
 				blockStats.responses(), blockStats.waited().toSeconds(), blocked, elapsed.toSeconds());
-		return new Result(top.succeeded, top.skipped, top.failed, priceOnly.succeeded, priceOnly.failed, blocked);
+		if (top.noReviews > 0) {
+			log.warn("[collect] 도움순 리뷰 0건 게임={}개 (수집 완료로 기록하지 않고 다음 날 다시 시도)", top.noReviews);
+		}
+		return new Result(top.succeeded, top.skipped, top.failed, priceOnly.succeeded, priceOnly.failed, blocked,
+				top.noReviews);
 	}
 
 	/** 순위 수집 → 순위 기록 → 순위 밖 정보·가격. 차단되면 SteamBlockedException 이 그대로 올라간다 */
@@ -181,9 +185,12 @@ public class CollectJob {
 		if (outcome == null) {
 			return new Slot(target.getId(), !knownFree);   // 실패: 자리를 차지한다
 		}
+		if (outcome == CollectOutcome.COLLECTED_NO_REVIEWS || outcome == CollectOutcome.COLLECTED_FREE_NO_REVIEWS) {
+			top.noReviews++;
+		}
 		return switch (outcome) {
-			case COLLECTED -> new Slot(target.getId(), true);
-			case COLLECTED_FREE -> {
+			case COLLECTED, COLLECTED_NO_REVIEWS -> new Slot(target.getId(), true);
+			case COLLECTED_FREE, COLLECTED_FREE_NO_REVIEWS -> {
 				top.free++;
 				yield new Slot(target.getId(), false);
 			}
@@ -261,6 +268,7 @@ public class CollectJob {
 	private static final class Counter {
 		int succeeded;
 		int free;
+		int noReviews;
 		int skipped;
 		int failed;
 	}
@@ -281,8 +289,9 @@ public class CollectJob {
 	 * @param priceOnlySucceeded 순위 밖 게임 정보·가격 수집 성공
 	 * @param priceOnlyFailed   순위 밖 게임 정보·가격 수집 실패
 	 * @param blocked           차단 응답이 계속돼 중간에 멈췄으면 true
+	 * @param noReviews         성공한 순위 게임 중 도움이 됨 순 차례에 리뷰를 0건 받은 게임 수(다음 날 다시 시도)
 	 */
 	public record Result(int succeeded, int skipped, int failed, int priceOnlySucceeded, int priceOnlyFailed,
-			boolean blocked) {
+			boolean blocked, int noReviews) {
 	}
 }
