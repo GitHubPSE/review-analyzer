@@ -7,6 +7,10 @@ public enum CollectOutcome {
 	COLLECTED,
 	/** 전체 순위 free-max-rank 위 안의 무료 게임 정보·리뷰 수집 완료(가격은 없음). 유료 자리는 세지 않는다 */
 	COLLECTED_FREE,
+	/** COLLECTED 와 같지만 도움이 됨 순 차례에 Steam 이 리뷰를 0건 돌려줬다. 수집 완료로 기록하지 않아 다음 날 다시 시도한다 */
+	COLLECTED_NO_REVIEWS,
+	/** COLLECTED_FREE 와 같지만 도움이 됨 순 리뷰가 0건이었다. 다음 날 다시 시도한다 */
+	COLLECTED_FREE_NO_REVIEWS,
 	/** TOP N 밖 게임의 정보·가격만 수집 완료(리뷰는 받지 않음) */
 	DETAILS_ONLY,
 	/** 게임이 아니라(소프트웨어, DLC 등) 앱 종류만 기록하고 정보·가격·리뷰는 건너뜀. 다음 실행부터 대상에서 빠진다. */

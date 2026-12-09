@@ -89,30 +89,33 @@ class SteamClientTest {
 
 	@Test
 	void 최신순은_filter_1이고_day_range를_붙이지_않으며_커서를_인코딩한다() {
-		server.expect(requestTo(REVIEWS + "?appid=1245620&languages%5B0%5D=koreana&filter=1&num_per_page=50"
+		server.expect(requestTo(REVIEWS + "?appid=1245620&languages%5B0%5D=koreana&filter=1&purchase_type=0&num_per_page=50"
 						+ "&cursor=AoJ41b%2FQ7KEDeu%2BVlAc%3D"))
 				.andRespond(withSuccess("{}", MediaType.APPLICATION_JSON));
 
-		client.fetchReviews(1245620, "koreana", ReviewSort.RECENT, "AoJ41b/Q7KEDeu+VlAc=", 50);
+		client.fetchReviews(1245620, "koreana", ReviewSort.RECENT, ReviewPurchaseType.STEAM, "AoJ41b/Q7KEDeu+VlAc=", 50);
 		server.verify();
 	}
 
 	@Test
 	void 도움이_됨_순은_filter_0이고_day_range를_붙인다() {
-		server.expect(requestTo(REVIEWS + "?appid=1245620&languages%5B0%5D=english&filter=0&day_range=365"
+		server.expect(requestTo(REVIEWS + "?appid=1245620&languages%5B0%5D=english&filter=0&purchase_type=1&day_range=365"
 						+ "&num_per_page=50&cursor=%2A"))
 				.andRespond(withSuccess("{}", MediaType.APPLICATION_JSON));
 
-		client.fetchReviews(1245620, "english", ReviewSort.HELPFUL, "*", 50);
+		client.fetchReviews(1245620, "english", ReviewSort.HELPFUL, ReviewPurchaseType.ALL, "*", 50);
 		server.verify();
 	}
 
 	@Test
-	void 요약은_전체_언어로_1건만_요청한다() {
-		server.expect(requestTo(REVIEWS + "?appid=1245620&languages%5B0%5D=all&filter=1&num_per_page=1"))
+	void 요약은_전체_언어로_1건만_요청하고_구매_기준을_붙인다() {
+		server.expect(requestTo(REVIEWS + "?appid=1245620&languages%5B0%5D=all&filter=1&purchase_type=0&num_per_page=1"))
+				.andRespond(withSuccess("{}", MediaType.APPLICATION_JSON));
+		server.expect(requestTo(REVIEWS + "?appid=3557620&languages%5B0%5D=all&filter=1&purchase_type=1&num_per_page=1"))
 				.andRespond(withSuccess("{}", MediaType.APPLICATION_JSON));
 
-		client.fetchReviewSummary(1245620);
+		client.fetchReviewSummary(1245620, ReviewPurchaseType.STEAM);
+		client.fetchReviewSummary(3557620, ReviewPurchaseType.ALL);
 		server.verify();
 	}
 
