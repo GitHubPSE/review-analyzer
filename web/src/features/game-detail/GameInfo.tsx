@@ -30,8 +30,7 @@ export function GameInfo({ game }: { game: GameDetail }) {
           </p>
         ) : (
           <p className="text-sm text-muted-foreground">
-            현재 Steam 최고 인기 순위의 유료 TOP 밖이라 목록에 보이지 않고, 리뷰는 더 이상 갱신하지 않습니다. 가격은
-            계속 수집합니다.
+            현재 Steam 최고 인기 순위의 유료 TOP 밖이라 목록에 보이지 않고, 정보·가격·리뷰를 더 이상 갱신하지 않습니다.
           </p>
         )}
         {game.shortDescription && (

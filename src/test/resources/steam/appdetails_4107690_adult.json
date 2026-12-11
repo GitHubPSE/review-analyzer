@@ -1,0 +1,27 @@
+{
+  "4107690": {
+    "success": true,
+    "data": {
+      "type": "game",
+      "name": "Sample Adult Game",
+      "steam_appid": 4107690,
+      "is_free": false,
+      "short_description": "성인 전용 성적 콘텐츠가 있는 게임(테스트용 축약 응답).",
+      "header_image": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/4107690/header.jpg",
+      "release_date": {
+        "coming_soon": false,
+        "date": "2026년 11월 1일"
+      },
+      "price_overview": {
+        "currency": "KRW",
+        "initial": 1650000,
+        "final": 1650000,
+        "discount_percent": 0
+      },
+      "content_descriptors": {
+        "ids": [1, 3, 4, 5],
+        "notes": "테스트용 설명"
+      }
+    }
+  }
+}

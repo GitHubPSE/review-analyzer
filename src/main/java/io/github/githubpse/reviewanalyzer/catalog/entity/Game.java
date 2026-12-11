@@ -70,8 +70,8 @@ public class Game extends BaseTimeEntity {
 	private Instant helpfulReviewsSyncedAt;
 
 	/**
-	 * 현재 수집 대상에 든 게임의 Steam 상점 한국 "최고 인기" 순위(상점 화면 번호 그대로). 대상 밖이면 null.
-	 * 유료 게임은 유료 TOP N 안, 무료 게임은 전체 순위 free-max-rank 위 안일 때만 값이 있다.
+	 * 현재 수집 대상에 든 게임의 Steam 상점 한국 "최고 인기" 순위를 게임만 센 번호(1부터 빈칸 없음). 대상 밖이면 null.
+	 * 유료 게임은 유료 TOP N 안, 무료 게임은 게임 번호 free-max-rank 위 안일 때만 값이 있다.
 	 */
 	private Integer storeRank;
 

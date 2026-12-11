@@ -31,8 +31,4 @@ public interface GameRepository extends JpaRepository<Game, Long> {
 			+ " and (g.appType is null or g.appType = '" + Game.APP_TYPE_GAME + "')"
 			+ " order by g.storeRank, g.id")
 	List<Game> findRankedPaid();
-
-	/** 게임으로 확인된(app_type = 'game') 전체. TOP N 밖 게임의 정보·가격 수집 대상을 고를 때 쓴다. */
-	@Query("select g from Game g where g.appType = '" + Game.APP_TYPE_GAME + "' order by g.id")
-	List<Game> findAllGames();
 }

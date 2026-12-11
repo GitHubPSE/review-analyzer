@@ -46,7 +46,7 @@ public class GameQueryService {
 	/**
 	 * 목록. 상점 순위순.
 	 *
-	 * @param includeFree true 면 상점 순위 free-max-rank 위 안의 유료·무료 게임(화면 순위 = 상점 순위),
+	 * @param includeFree true 면 게임 번호 free-max-rank 위 안의 유료·무료 게임(화면 순위 = 저장된 순위, 1부터 빈칸 없음),
 	 *                    false 면 순위에 든 유료 게임(화면 순위 = 1부터 다시 매김)
 	 */
 	public List<GameSummaryResponse> getGames(boolean includeFree) {

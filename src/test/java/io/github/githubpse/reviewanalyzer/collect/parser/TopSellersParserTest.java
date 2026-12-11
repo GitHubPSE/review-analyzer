@@ -27,10 +27,10 @@ class TopSellersParserTest {
 	}
 
 	@Test
-	void 순위는_요청한_시작_위치부터_센다() {
+	void 줄_번호는_요청한_시작_위치부터_센다() {
 		StoreRankPage page = parser.parse(read("topsellers_page.json"), 50);
 
-		assertThat(page.ranks()).extracting(StoreRank::rank).containsExactly(51, 53, 55);
+		assertThat(page.ranks()).extracting(StoreRank::row).containsExactly(51, 53, 55);
 	}
 
 	@Test

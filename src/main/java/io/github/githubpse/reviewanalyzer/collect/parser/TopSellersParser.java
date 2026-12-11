@@ -18,9 +18,9 @@ import tools.jackson.databind.json.JsonMapper;
  * Steam 상점 검색(filter=topsellers) 응답 파싱. 응답 형태:
  * { "success": 1, "results_html": "<a href=... data-ds-appid=\"578080\" ... class=\"search_result_row ...\">...", "total_count": 3957 }
  *
- * <p>results_html 의 search_result_row 줄을 순서대로 읽어 data-ds-appid 를 꺼낸다. 순위는 start + 줄 순서(1부터)로,
- * 상점 화면 번호와 같다. 묶음 상품 줄(data-ds-packageid·data-ds-bundleid 가 있거나 appid 가 여러 개이거나 없음)은
- * 순위 번호만 차지하고 건너뛴다. 공개 문서가 없는 응답이라 형식이 다르면 SteamResponseException 을 던진다.
+ * <p>results_html 의 search_result_row 줄을 순서대로 읽어 data-ds-appid 를 꺼낸다. 줄 번호는 start + 줄 순서(1부터)로,
+ * 몇 번째 줄까지 볼지 판단하는 데만 쓴다(화면 순위는 수집 단계에서 게임만 세어 매긴다). 묶음 상품 줄
+ * (data-ds-packageid·data-ds-bundleid 가 있거나 appid 가 여러 개이거나 없음)은 줄 번호만 차지하고 건너뛴다. 공개 문서가 없는 응답이라 형식이 다르면 SteamResponseException 을 던진다.
  */
 @Component
 public class TopSellersParser {
@@ -37,7 +37,7 @@ public class TopSellersParser {
 	}
 
 	/**
-	 * @param start 요청한 시작 위치(0부터). 순위 = start + 줄 순서
+	 * @param start 요청한 시작 위치(0부터). 줄 번호 = start + 줄 순서
 	 * @throws SteamResponseException success 가 1이 아니거나 results_html 이 없거나 줄이 하나도 없을 때
 	 */
 	public StoreRankPage parse(String json, int start) {

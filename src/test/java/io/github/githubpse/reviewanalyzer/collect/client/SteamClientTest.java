@@ -46,7 +46,7 @@ class SteamClientTest {
 				Duration.ofSeconds(1), Duration.ofSeconds(1), Duration.ZERO,
 				new SteamProperties.Block(List.of(Duration.ofSeconds(5), Duration.ofSeconds(15), Duration.ofSeconds(45)),
 						Duration.ofSeconds(60)),
-				new SteamProperties.Collect(false, "-", false, 50, 100, 300, 50, Set.of(),
+				new SteamProperties.Collect(false, "-", false, 50, 100, 300, 50, Set.of(), Set.of(),
 						new SteamProperties.Review(List.of("english", "koreana"), 50, 365, 7, 365,
 								new SteamProperties.Quality(Map.of("english", 30, "koreana", 15), 0.3, 0))));
 		client = new SteamClient(builder.build(), properties, waits::add);
