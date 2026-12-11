@@ -46,7 +46,7 @@ export interface GameSummary {
   totalReviews: number | null
   /** 화면에 보여 줄 순위. 무료 포함 목록이면 storeRank 와 같고, 유료만 보는 목록이면 1부터 다시 매긴다 */
   rank: number | null
-  /** Steam 상점(한국) "최고 인기" 순위. 상점 화면 번호 그대로라 뺀 줄 때문에 건너뛸 수 있다 */
+  /** Steam 상점(한국) "최고 인기" 순위를 게임만 센 번호(1부터 빈칸 없음). 제외 앱·비게임 등은 번호를 차지하지 않는다 */
   storeRank: number | null
   /** 순위를 반영한 시각(ISO, UTC). 목록 제목 옆 "기준 날짜" */
   storeRankedAt: string | null

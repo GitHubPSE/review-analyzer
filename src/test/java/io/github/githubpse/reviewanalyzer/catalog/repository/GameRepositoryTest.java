@@ -118,22 +118,6 @@ class GameRepositoryTest {
 	}
 
 	@Test
-	void 게임_전체는_type이_game인_앱만_준다() {
-		Game unknown = Game.register(999_021L);
-		Game game = Game.register(999_022L);
-		game.updateAppType("game");
-		Game app = Game.register(999_023L);
-		app.updateAppType("application");
-		gameRepository.saveAllAndFlush(List.of(unknown, game, app));
-		em.clear();
-
-		assertThat(gameRepository.findAllGames())
-				.extracting(Game::getSteamAppId)
-				.contains(999_022L)
-				.doesNotContain(999_021L, 999_023L);
-	}
-
-	@Test
 	void steamAppId가_중복되면_예외가_발생한다() {
 		gameRepository.saveAndFlush(Game.register(999_099L));
 

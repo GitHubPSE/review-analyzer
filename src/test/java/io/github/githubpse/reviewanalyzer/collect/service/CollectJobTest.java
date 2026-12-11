@@ -2,6 +2,7 @@ package io.github.githubpse.reviewanalyzer.collect.service;
 
 import static io.github.githubpse.reviewanalyzer.collect.SteamFixtures.read;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
@@ -115,7 +116,7 @@ class CollectJobTest {
 
 		CollectJob.Result result = collectJob.run();
 
-		assertThat(result).isEqualTo(new CollectJob.Result(2, 0, 0, 0, 0, false, 1));
+		assertThat(result).isEqualTo(new CollectJob.Result(2, 0, 0, false, 1));
 		Game eldenRing = gameRepository.findBySteamAppId(1245620L).orElseThrow();
 		List<Review> reviews = reviewsOf(eldenRing);
 
@@ -151,7 +152,7 @@ class CollectJobTest {
 		givenCs2();
 		setHelpfulSyncedAt(NOW.minus(Duration.ofDays(3)));
 
-		assertThat(collectJob.run()).isEqualTo(new CollectJob.Result(2, 0, 0, 0, 0, false, 1));
+		assertThat(collectJob.run()).isEqualTo(new CollectJob.Result(2, 0, 0, false, 1));
 
 		verify(steamClient, never()).fetchReviews(eq(1245620L), anyString(), any(), any(), anyString(), anyInt());
 		Game eldenRing = gameRepository.findBySteamAppId(1245620L).orElseThrow();
@@ -179,9 +180,9 @@ class CollectJobTest {
 		givenEldenRing();
 		givenCs2();
 
-		assertThat(collectJob.run()).isEqualTo(new CollectJob.Result(2, 0, 0, 0, 0, false, 1));
+		assertThat(collectJob.run()).isEqualTo(new CollectJob.Result(2, 0, 0, false, 1));
 		long reviewCount = reviewRepository.count();
-		assertThat(collectJob.run()).isEqualTo(new CollectJob.Result(2, 0, 0, 0, 0, false, 1));
+		assertThat(collectJob.run()).isEqualTo(new CollectJob.Result(2, 0, 0, false, 1));
 
 		assertThat(priceHistoryRepository.count()).isEqualTo(2);   // 게임당 하루 1행
 		assertThat(reviewRepository.count()).isEqualTo(reviewCount).isEqualTo(4);
@@ -194,7 +195,7 @@ class CollectJobTest {
 
 		CollectJob.Result result = collectJob.run();
 
-		assertThat(result).isEqualTo(new CollectJob.Result(1, 1, 0, 0, 0, false, 0));
+		assertThat(result).isEqualTo(new CollectJob.Result(1, 1, 0, false, 0));
 		Game app = gameRepository.findBySteamAppId(730L).orElseThrow();
 		assertThat(app.getAppType()).isEqualTo("application");
 		assertThat(app.isNonGame()).isTrue();
@@ -214,7 +215,7 @@ class CollectJobTest {
 
 		CollectJob.Result second = collectJob.run();
 
-		assertThat(second).isEqualTo(new CollectJob.Result(1, 0, 0, 0, 0, false, 0));
+		assertThat(second).isEqualTo(new CollectJob.Result(1, 0, 0, false, 0));
 		verify(steamClient, times(1)).fetchAppDetails(730L);
 		verify(steamClient, times(2)).fetchAppDetails(1245620L);
 	}
@@ -226,7 +227,7 @@ class CollectJobTest {
 
 		CollectJob.Result result = collectJob.run();
 
-		assertThat(result).isEqualTo(new CollectJob.Result(1, 0, 1, 0, 0, false, 0));
+		assertThat(result).isEqualTo(new CollectJob.Result(1, 0, 1, false, 0));
 		Game eldenRing = gameRepository.findBySteamAppId(1245620L).orElseThrow();
 		assertThat(eldenRing.getName()).isEqualTo("ELDEN RING");
 		assertThat(eldenRing.getKoreanTextSupported()).isTrue();
@@ -247,7 +248,7 @@ class CollectJobTest {
 
 		CollectJob.Result result = collectJob.run();
 
-		assertThat(result).isEqualTo(new CollectJob.Result(1, 0, 1, 0, 0, false, 1));
+		assertThat(result).isEqualTo(new CollectJob.Result(1, 0, 1, false, 1));
 		Game cs2 = gameRepository.findBySteamAppId(730L).orElseThrow();
 		assertThat(cs2.getName()).isEqualTo("Counter-Strike 2");
 		assertThat(cs2.getLastSyncedAt()).isEqualTo(NOW);
@@ -265,7 +266,7 @@ class CollectJobTest {
 
 		CollectJob.Result result = collectJob.run();
 
-		assertThat(result).isEqualTo(new CollectJob.Result(2, 0, 0, 0, 0, false, 1));
+		assertThat(result).isEqualTo(new CollectJob.Result(2, 0, 0, false, 1));
 		Game cs2 = gameRepository.findBySteamAppId(730L).orElseThrow();
 		assertThat(cs2.getFree()).isTrue();
 		assertThat(cs2.getStoreRank()).isEqualTo(1);
@@ -369,42 +370,40 @@ class CollectJobTest {
 	}
 
 	@Test
-	void 순위_밖_무료_게임은_정보만_저장하고_순위를_기록하지_않으며_다음부터는_요청하지_않는다() {
-		givenStore(1245620L, 999777L, 730L);   // CS2 는 3위: 무료 범위(2위) 밖
+	void 게임_번호_무료_범위_밖_무료_게임은_정보만_저장하고_번호를_차지하지_않으며_다음부터는_요청하지_않는다() {
+		givenStore(1245620L, 570L, 730L, 1091500L);   // CS2 는 게임 번호 3번째 자리: 무료 범위(2위) 밖
 		givenEldenRing();
+		givenFreeGame(570L);
 		givenCs2Free();
+		givenPaidGame(1091500L);
 
 		CollectJob.Result result = collectJob.run();
 
-		assertThat(result).isEqualTo(new CollectJob.Result(1, 1, 0, 0, 0, false, 0));
+		assertThat(result).isEqualTo(new CollectJob.Result(3, 1, 0, false, 2));
 		Game cs2 = gameRepository.findBySteamAppId(730L).orElseThrow();
 		assertThat(cs2.getName()).isEqualTo("Counter-Strike 2");
 		assertThat(cs2.getFree()).isTrue();
 		assertThat(cs2.getStoreRank()).isNull();
+		// 번호를 차지하지 않아 다음 유료 게임이 3위가 된다
+		assertThat(rankOf(1091500L)).isEqualTo(3);
 		verify(steamClient, never()).fetchReviews(eq(730L), anyString(), any(), any(), anyString(), anyInt());
 		verify(steamClient, never()).fetchReviewSummary(eq(730L), any());
 
-		assertThat(collectJob.run()).isEqualTo(new CollectJob.Result(1, 1, 0, 0, 0, false, 0));
+		collectJob.run();
 		verify(steamClient, times(1)).fetchAppDetails(730L);
+		assertThat(rankOf(1091500L)).isEqualTo(3);
 	}
 
 	@Test
-	void 순위_밖에서_무료로_바뀐_게임은_순위에서_빠지고_순위밖_수집에서도_빠진다() {
-		givenStore(1245620L, 999777L, 730L);
-		givenEldenRing();
-		givenCs2();
-		collectJob.run();
-		assertThat(rankOf(730L)).isEqualTo(3);
+	void 상점_줄_번호가_무료_범위를_넘어도_게임_번호가_범위_안이면_무료_게임을_넣는다() {
+		givenStore(999777L, 431960L, 730L);   // 제외 앱·비게임 뒤 3번째 줄이지만 게임 번호는 1
+		given(steamClient.fetchAppDetails(431960L)).willReturn(read("appdetails_431960_application.json"));
 		givenCs2Free();
 
-		assertThat(collectJob.run()).isEqualTo(new CollectJob.Result(1, 1, 0, 0, 0, false, 0));
-		assertThat(rankOf(730L)).isNull();
-		assertThat(gameRepository.findRanked()).extracting(Game::getSteamAppId).containsExactly(1245620L);
+		collectJob.run();
 
-		givenStore(1245620L);
-		assertThat(collectJob.run()).isEqualTo(new CollectJob.Result(1, 0, 0, 0, 0, false, 0));
-		// 무료 게임은 받을 가격이 없으므로 순위에 없으면 요청하지 않는다
-		verify(steamClient, times(2)).fetchAppDetails(730L);
+		assertThat(rankOf(730L)).isEqualTo(1);
+		verify(steamClient).fetchReviewSummary(730L, ReviewPurchaseType.ALL);
 	}
 
 	@Test
@@ -419,14 +418,14 @@ class CollectJobTest {
 
 		CollectJob.Result result = collectJob.run();
 
-		assertThat(result).isEqualTo(new CollectJob.Result(2, 1, 0, 0, 0, false, 1));
+		assertThat(result).isEqualTo(new CollectJob.Result(2, 1, 0, false, 1));
 		Game deadlock = gameRepository.findBySteamAppId(1422450L).orElseThrow();
 		assertThat(deadlock.getName()).isEqualTo("Deadlock");
 		assertThat(deadlock.getComingSoon()).isTrue();
 		assertThat(deadlock.getStoreRank()).isNull();
 		verify(steamClient, never()).fetchReviews(eq(1422450L), anyString(), any(), any(), anyString(), anyInt());
-		assertThat(rankOf(1245620L)).isEqualTo(2);
-		assertThat(rankOf(730L)).isEqualTo(3);
+		assertThat(rankOf(1245620L)).isEqualTo(1);
+		assertThat(rankOf(730L)).isEqualTo(2);
 	}
 
 	@Test
@@ -438,7 +437,7 @@ class CollectJobTest {
 
 		CollectJob.Result result = collectJob.run();
 
-		assertThat(result).isEqualTo(new CollectJob.Result(1, 0, 1, 0, 0, false, 1));
+		assertThat(result).isEqualTo(new CollectJob.Result(1, 0, 1, false, 1));
 		Game eldenRing = gameRepository.findBySteamAppId(1245620L).orElseThrow();
 		assertThat(eldenRing.getLastSyncedAt()).isNull();
 		assertThat(eldenRing.getHelpfulReviewsSyncedAt()).isNull();
@@ -456,9 +455,9 @@ class CollectJobTest {
 
 		CollectJob.Result result = collectJob.run();
 
-		assertThat(result).isEqualTo(new CollectJob.Result(2, 1, 0, 0, 0, false, 1));
+		assertThat(result).isEqualTo(new CollectJob.Result(2, 1, 0, false, 1));
 		assertThat(rankOf(730L)).isEqualTo(1);
-		assertThat(rankOf(1245620L)).isEqualTo(3);
+		assertThat(rankOf(1245620L)).isEqualTo(2);
 		Game software = gameRepository.findBySteamAppId(431960L).orElseThrow();
 		assertThat(software.getAppType()).isEqualTo("application");
 		assertThat(software.getStoreRank()).isNull();
@@ -481,10 +480,10 @@ class CollectJobTest {
 
 		CollectJob.Result result = collectJob.run();
 
-		assertThat(result).isEqualTo(new CollectJob.Result(2, 2, 0, 0, 0, false, 1));
+		assertThat(result).isEqualTo(new CollectJob.Result(2, 2, 0, false, 1));
 		verify(steamClient).fetchTopSellers(3, 3);
-		assertThat(rankOf(1245620L)).isEqualTo(4);
-		assertThat(rankOf(730L)).isEqualTo(5);
+		assertThat(rankOf(1245620L)).isEqualTo(1);
+		assertThat(rankOf(730L)).isEqualTo(2);
 	}
 
 	@Test
@@ -495,13 +494,13 @@ class CollectJobTest {
 
 		CollectJob.Result result = collectJob.run();
 
-		assertThat(result).isEqualTo(new CollectJob.Result(0, 0, 0, 0, 0, false, 0));
+		assertThat(result).isEqualTo(new CollectJob.Result(0, 0, 0, false, 0));
 		verify(steamClient, never()).fetchTopSellers(6, 3);
 		verify(steamClient, never()).fetchAppDetails(1245620L);
 	}
 
 	@Test
-	void 둘째_페이지가_실패하면_순위_단계를_멈추고_순위는_그대로_두며_순위밖_수집은_한다() {
+	void 둘째_페이지가_실패하면_순위_단계를_멈추고_순위는_그대로_둔다() {
 		givenEldenRing();
 		givenCs2();
 		collectJob.run();   // 순위: 엘든 링 1위, CS2 2위
@@ -512,10 +511,12 @@ class CollectJobTest {
 
 		CollectJob.Result second = collectJob.run();
 
-		// 비게임·한국 상점에 없음 2개 건너뜀, 엘든 링·CS2 는 순위밖 정보·가격으로 수집
-		assertThat(second).isEqualTo(new CollectJob.Result(0, 2, 0, 2, 0, false, 0));
+		// 비게임·한국 상점에 없음 2개 건너뜀. 순위를 끝까지 못 받아서 순위 밖으로 볼 수도 없으니 아무것도 받지 않는다
+		assertThat(second).isEqualTo(new CollectJob.Result(0, 2, 0, false, 0));
 		assertThat(rankOf(1245620L)).isEqualTo(1);
 		assertThat(rankOf(730L)).isEqualTo(2);
+		verify(steamClient, times(1)).fetchAppDetails(1245620L);
+		verify(steamClient, times(1)).fetchAppDetails(730L);
 	}
 
 	@Test
@@ -526,7 +527,7 @@ class CollectJobTest {
 
 		CollectJob.Result result = collectJob.run();
 
-		assertThat(result).isEqualTo(new CollectJob.Result(1, 0, 1, 0, 0, false, 1));
+		assertThat(result).isEqualTo(new CollectJob.Result(1, 0, 1, false, 1));
 		assertThat(rankOf(1245620L)).isEqualTo(1);
 		assertThat(rankOf(730L)).isEqualTo(2);
 		verify(steamClient, never()).fetchAppDetails(570L);
@@ -542,7 +543,7 @@ class CollectJobTest {
 
 		CollectJob.Result second = collectJob.run();
 
-		assertThat(second).isEqualTo(new CollectJob.Result(0, 0, 1, 0, 0, true, 0));
+		assertThat(second).isEqualTo(new CollectJob.Result(0, 0, 1, true, 0));
 		// 다음 순위와 순위 밖 정보·가격 요청을 보내지 않는다(엘든 링은 첫 실행의 1번뿐)
 		verify(steamClient, times(1)).fetchAppDetails(1245620L);
 		verify(steamClient, never()).fetchAppDetails(570L);
@@ -561,14 +562,14 @@ class CollectJobTest {
 
 		CollectJob.Result second = collectJob.run();
 
-		assertThat(second).isEqualTo(new CollectJob.Result(0, 0, 0, 0, 0, true, 0));
+		assertThat(second).isEqualTo(new CollectJob.Result(0, 0, 0, true, 0));
 		verify(steamClient, times(1)).fetchAppDetails(1245620L);
 		verify(steamClient, times(1)).fetchAppDetails(730L);
 		assertThat(rankOf(1245620L)).isEqualTo(1);
 	}
 
 	@Test
-	void 순위_밖으로_밀려난_게임은_순위를_비우고_리뷰는_받지_않는다() {
+	void 순위_밖으로_밀려난_게임은_순위를_비우고_정보_가격_리뷰를_요청하지_않으며_돌아오면_그날_다시_받는다() {
 		givenEldenRing();
 		givenCs2();
 		collectJob.run();
@@ -576,38 +577,20 @@ class CollectJobTest {
 
 		CollectJob.Result second = collectJob.run();
 
-		assertThat(second).isEqualTo(new CollectJob.Result(1, 0, 0, 1, 0, false, 1));
+		assertThat(second).isEqualTo(new CollectJob.Result(1, 0, 0, false, 1));
 		Game eldenRing = gameRepository.findBySteamAppId(1245620L).orElseThrow();
 		assertThat(eldenRing.getStoreRank()).isNull();
 		assertThat(eldenRing.getStoreRankedAt()).isEqualTo(NOW);
 		assertThat(rankOf(730L)).isEqualTo(1);
-		// 리뷰 요청은 첫 실행 때 한 번뿐이다
+		verify(steamClient, times(1)).fetchAppDetails(1245620L);
 		verify(steamClient, times(1)).fetchReviews(eq(1245620L), eq("english"), eq(ReviewSort.HELPFUL), any(), anyString(), anyInt());
+		verify(steamClient, times(1)).fetchReviewSummary(eq(1245620L), any());
+
+		givenStore(1245620L, 730L);
+		collectJob.run();
+
 		verify(steamClient, times(2)).fetchAppDetails(1245620L);
-	}
-
-	@Test
-	void 순위_밖의_게임은_정보와_가격만_수집하고_동기화_완료로_기록하지_않는다() {
-		Game eldenRing = gameRepository.findBySteamAppId(1245620L).orElseThrow();
-		eldenRing.updateAppType("game");
-		gameRepository.save(eldenRing);
-		givenStore(730L);
-		givenEldenRing();
-		givenCs2();
-
-		CollectJob.Result result = collectJob.run();
-
-		assertThat(result).isEqualTo(new CollectJob.Result(1, 0, 0, 1, 0, false, 1));
-		Game saved = gameRepository.findBySteamAppId(1245620L).orElseThrow();
-		assertThat(saved.getName()).isEqualTo("ELDEN RING");
-		assertThat(saved.getStoreRank()).isNull();
-		assertThat(saved.getLastSyncedAt()).isNull();
-		assertThat(priceHistoryRepository.findByGameIdOrderByCollectedDateDesc(saved.getId()))
-				.singleElement()
-				.satisfies(price -> assertThat(price.getCollectedDate()).isEqualTo(KST_TODAY));
-		assertThat(reviewsOf(saved)).isEmpty();
-		verify(steamClient, never()).fetchReviews(eq(1245620L), anyString(), any(), any(), anyString(), anyInt());
-		verify(steamClient, never()).fetchReviewSummary(eq(1245620L), any());
+		assertThat(rankOf(1245620L)).isEqualTo(1);
 	}
 
 	@Test
@@ -621,9 +604,11 @@ class CollectJobTest {
 
 		CollectJob.Result second = collectJob.run();
 
-		assertThat(second).isEqualTo(new CollectJob.Result(2, 0, 0, 0, 0, false, 1));
+		assertThat(second).isEqualTo(new CollectJob.Result(2, 0, 0, false, 1));
+		// 제외 앱은 번호를 차지하지 않아 엘든 링은 2위. 첫 페이지가 실패한 날은 그 순위를 바꾸지 않는다
 		assertThat(rankOf(730L)).isEqualTo(1);
-		assertThat(rankOf(1245620L)).isEqualTo(3);
+		assertThat(rankOf(1245620L)).isEqualTo(2);
+		assertThat(gameRepository.findBySteamAppId(1245620L).orElseThrow().getStoreRankedAt()).isEqualTo(NOW);
 		verify(steamClient, times(2)).fetchAppDetails(1245620L);
 		verify(steamClient, times(1)).fetchAppDetails(431960L);
 	}
@@ -635,20 +620,19 @@ class CollectJobTest {
 		collectJob.run();
 		given(steamClient.fetchTopSellers(0, 3)).willReturn("{\"success\":2}");
 
-		assertThat(collectJob.run()).isEqualTo(new CollectJob.Result(2, 0, 0, 0, 0, false, 1));
+		assertThat(collectJob.run()).isEqualTo(new CollectJob.Result(2, 0, 0, false, 1));
 		assertThat(rankOf(1245620L)).isEqualTo(1);
 	}
 
 	@Test
-	void 상점_순위도_마지막_순위도_없으면_순위_밖_게임의_정보와_가격만_수집한다() {
+	void 상점_순위도_마지막_순위도_없으면_아무것도_수집하지_않는다() {
 		Game eldenRing = gameRepository.findBySteamAppId(1245620L).orElseThrow();
 		eldenRing.updateAppType("game");
 		gameRepository.save(eldenRing);
 		given(steamClient.fetchTopSellers(0, 3)).willThrow(new ResourceAccessException("Read timed out"));
-		givenEldenRing();
 
-		assertThat(collectJob.run()).isEqualTo(new CollectJob.Result(0, 0, 0, 1, 0, false, 0));
-		verify(steamClient, never()).fetchAppDetails(730L);
+		assertThat(collectJob.run()).isEqualTo(new CollectJob.Result(0, 0, 0, false, 0));
+		verify(steamClient, never()).fetchAppDetails(anyLong());
 	}
 
 	@Test
@@ -660,10 +644,10 @@ class CollectJobTest {
 
 		CollectJob.Result result = collectJob.run();
 
-		assertThat(result).isEqualTo(new CollectJob.Result(2, 1, 0, 0, 0, false, 1));
+		assertThat(result).isEqualTo(new CollectJob.Result(2, 1, 0, false, 1));
 		assertThat(rankOf(2357570L)).isNull();
-		assertThat(rankOf(1245620L)).isEqualTo(2);
-		assertThat(rankOf(730L)).isEqualTo(3);
+		assertThat(rankOf(1245620L)).isEqualTo(1);
+		assertThat(rankOf(730L)).isEqualTo(2);
 		// 비게임처럼 표시하지 않으므로 다음 날 다시 확인한다(한국 상점에 들어오면 자동 수집)
 		assertThat(gameRepository.findBySteamAppId(2357570L).orElseThrow().getAppType()).isNull();
 	}
@@ -693,10 +677,10 @@ class CollectJobTest {
 
 		CollectJob.Result result = collectJob.run();
 
-		assertThat(result).isEqualTo(new CollectJob.Result(2, 0, 0, 0, 0, false, 1));
+		assertThat(result).isEqualTo(new CollectJob.Result(2, 0, 0, false, 1));
 		assertThat(gameRepository.findBySteamAppId(999777L)).isEmpty();
 		verify(steamClient, never()).fetchAppDetails(999777L);
-		assertThat(rankOf(1245620L)).isEqualTo(2);
+		assertThat(rankOf(1245620L)).isEqualTo(1);
 	}
 
 	@Test
@@ -711,7 +695,7 @@ class CollectJobTest {
 
 		CollectJob.Result result = collectJob.run();
 
-		assertThat(result).isEqualTo(new CollectJob.Result(2, 0, 0, 0, 0, false, 1));
+		assertThat(result).isEqualTo(new CollectJob.Result(2, 0, 0, false, 1));
 		assertThat(rankOf(999777L)).isNull();
 		verify(steamClient, never()).fetchAppDetails(999777L);
 	}
@@ -724,7 +708,7 @@ class CollectJobTest {
 
 		CollectJob.Result result = collectJob.run();
 
-		assertThat(result).isEqualTo(new CollectJob.Result(2, 0, 0, 0, 0, false, 1));
+		assertThat(result).isEqualTo(new CollectJob.Result(2, 0, 0, false, 1));
 		Game eldenRing = gameRepository.findBySteamAppId(1245620L).orElseThrow();
 		assertThat(eldenRing.getLastSyncedAt()).isEqualTo(NOW);
 		assertThat(reviewsOf(eldenRing)).extracting(Review::getLanguage).containsOnly("english");
@@ -742,7 +726,7 @@ class CollectJobTest {
 						"ko-good", "보스 패턴을 익히는 재미가 있어요"));
 		givenCs2();
 
-		assertThat(collectJob.run()).isEqualTo(new CollectJob.Result(2, 0, 0, 0, 0, false, 1));
+		assertThat(collectJob.run()).isEqualTo(new CollectJob.Result(2, 0, 0, false, 1));
 
 		Game eldenRing = gameRepository.findBySteamAppId(1245620L).orElseThrow();
 		assertThat(reviewsOf(eldenRing)).filteredOn(r -> r.getLanguage().equals("koreana"))
@@ -750,6 +734,90 @@ class CollectJobTest {
 				.containsExactly("ko-good");
 		// 걸러진 리뷰가 있어도 수집은 성공이다
 		assertThat(eldenRing.getHelpfulReviewsSyncedAt()).isEqualTo(NOW);
+	}
+
+	// ---- 순위 번호: 게임만 센다 ----
+
+	@Test
+	void 번호를_차지하지_않는_줄이_섞여도_게임_번호에_빈칸이_없다() {
+		// 제외 앱 · 한국 상점에 없음 · 비게임 · 성인 게임이 섞여도 게임은 1위·2위(한국 가격 없음은 따로 확인)
+		givenStore(999777L, 2357570L, 1245620L, 431960L, 4107690L, 730L);
+		givenNotInKoreanStore(2357570L);
+		given(steamClient.fetchAppDetails(431960L)).willReturn(read("appdetails_431960_application.json"));
+		givenAdultGame();
+		givenEldenRing();
+		givenCs2();
+
+		CollectJob.Result result = collectJob.run();
+
+		assertThat(result).isEqualTo(new CollectJob.Result(2, 3, 0, false, 1));
+		assertThat(gameRepository.findRanked()).extracting(Game::getSteamAppId, Game::getStoreRank)
+				.containsExactly(tuple(1245620L, 1), tuple(730L, 2));
+	}
+
+	@Test
+	void 비게임_줄_다음_게임이_그_번호를_받는다() {
+		givenStore(1245620L, 431960L, 730L);   // 2번째 줄이 비게임이면 3번째 줄 게임이 2위
+		given(steamClient.fetchAppDetails(431960L)).willReturn(read("appdetails_431960_application.json"));
+		givenEldenRing();
+		givenCs2();
+
+		collectJob.run();
+
+		assertThat(rankOf(1245620L)).isEqualTo(1);
+		assertThat(rankOf(730L)).isEqualTo(2);
+		assertThat(rankOf(431960L)).isNull();
+	}
+
+	// ---- 성인 게임 ----
+
+	@Test
+	void 제외_콘텐츠_분류가_있는_게임은_정보_가격_리뷰를_저장하지_않고_번호를_차지하지_않는다() {
+		givenStore(4107690L, 1245620L, 730L);
+		givenAdultGame();
+		givenEldenRing();
+		givenCs2();
+
+		CollectJob.Result result = collectJob.run();
+
+		assertThat(result).isEqualTo(new CollectJob.Result(2, 1, 0, false, 1));
+		Game adult = gameRepository.findBySteamAppId(4107690L).orElseThrow();
+		assertThat(adult.getName()).isNull();
+		assertThat(adult.getStoreRank()).isNull();
+		assertThat(priceHistoryRepository.findByGameIdOrderByCollectedDateDesc(adult.getId())).isEmpty();
+		verify(steamClient, never()).fetchReviews(eq(4107690L), anyString(), any(), any(), anyString(), anyInt());
+		verify(steamClient, never()).fetchReviewSummary(eq(4107690L), any());
+		assertThat(rankOf(1245620L)).isEqualTo(1);
+		assertThat(rankOf(730L)).isEqualTo(2);
+	}
+
+	@Test
+	void 일반_성인_등급만_있는_게임은_그대로_수집한다() {
+		givenStore(4107690L, 1245620L);
+		given(steamClient.fetchAppDetails(4107690L)).willReturn(read("appdetails_4107690_adult.json")
+				.replace("\"ids\": [1, 3, 4, 5]", "\"ids\": [1, 5]"));
+		givenEldenRing();
+
+		collectJob.run();
+
+		assertThat(rankOf(4107690L)).isEqualTo(1);
+		assertThat(gameRepository.findBySteamAppId(4107690L).orElseThrow().getName()).isEqualTo("Sample Adult Game");
+	}
+
+	@Test
+	void 어제_순위에_있던_게임이_오늘_성인_게임으로_판정되면_순위가_비워진다() {
+		givenStore(4107690L, 1245620L);
+		given(steamClient.fetchAppDetails(4107690L)).willReturn(read("appdetails_4107690_adult.json")
+				.replace("\"ids\": [1, 3, 4, 5]", "\"ids\": [1, 5]"));
+		givenEldenRing();
+		collectJob.run();
+		assertThat(rankOf(4107690L)).isEqualTo(1);
+		givenAdultGame();
+
+		collectJob.run();
+
+		assertThat(rankOf(4107690L)).isNull();
+		assertThat(rankOf(1245620L)).isEqualTo(1);
 	}
 
 	@Test
@@ -787,6 +855,24 @@ class CollectJobTest {
 
 	private void givenNotInKoreanStore(long appId) {
 		given(steamClient.fetchAppDetails(appId)).willReturn("{\"%d\":{\"success\":false}}".formatted(appId));
+	}
+
+	/** content_descriptors 에 3(성인 전용 성적 콘텐츠)이 있는 게임 */
+	private void givenAdultGame() {
+		given(steamClient.fetchAppDetails(4107690L)).willReturn(read("appdetails_4107690_adult.json"));
+	}
+
+	private void givenFreeGame(long appId) {
+		given(steamClient.fetchAppDetails(appId)).willReturn("""
+				{"%d":{"success":true,"data":{"type":"game","name":"Free %d","steam_appid":%d,"is_free":true}}}
+				""".formatted(appId, appId, appId));
+	}
+
+	private void givenPaidGame(long appId) {
+		given(steamClient.fetchAppDetails(appId)).willReturn("""
+				{"%d":{"success":true,"data":{"type":"game","name":"Paid %d","steam_appid":%d,"is_free":false,
+				"price_overview":{"currency":"KRW","initial":1000000,"final":1000000,"discount_percent":0}}}}
+				""".formatted(appId, appId, appId));
 	}
 
 	/** 테스트용으로 CS2 를 유료 게임으로 가정한 응답. 무료 게임은 유료 자리를 세지 않으므로 대부분의 테스트는 이쪽을 쓴다 */

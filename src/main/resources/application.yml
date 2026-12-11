@@ -49,9 +49,9 @@ steam:
     # 수동 수집: true 면 기동이 끝난 뒤 한 번만 수집한다. 운영은 STEAM_COLLECT_RUN_ON_STARTUP=true 로 앱을 한 번 더 띄운다
     run-on-startup: false
     # 수집 대상: Steam 상점 한국 "최고 인기" 순위(상점 검색 topsellers, cc=kr)를 위에서부터 내려가며
-    # 유료 게임 top-games 개, 무료 게임은 전체 순위 free-max-rank 위 안의 것. max-rank 위까지만 본다
+    # 유료 게임 top-games 개, 무료 게임은 게임 번호 free-max-rank 위 안의 것. 상점 max-rank 번째 줄까지만 본다
     # 운영은 STEAM_COLLECT_TOP_GAMES 환경변수로 바꾼다(application-prod.yml)
-    # 순위 밖으로 밀려난 유료 게임은 정보·가격만 계속 수집한다(가격 이력은 다시 받을 수 없음)
+    # 순위에 들지 못한 게임은 정보·가격·리뷰 모두 수집하지 않는다(다시 순위에 들면 그날부터 다시 수집)
     top-games: 100
     free-max-rank: 100
     max-rank: 300
@@ -59,6 +59,9 @@ steam:
     # Steam 이 type=game 으로 주지만 게임이 아닌 앱. 수집하지 않고 TOP 자리도 세지 않는다
     excluded-app-ids:
       - 431960   # Wallpaper Engine (배경화면 소프트웨어)
+    # appdetails content_descriptors.ids 에 이 번호가 있으면 수집하지 않고 순위 번호도 차지하지 않는다(정보·가격도 저장 안 함).
+    # 3 = 성인 전용 성적 콘텐츠. 폭력 등 일반 성인 등급(1·2·5)은 그대로 수집한다. 비우면([]) 이 필터는 꺼진다
+    excluded-content-descriptors: [3]
     # 리뷰: 언어마다 "도움이 됨 순"만 받는다(최신순은 받지 않는다)
     review:
       languages: [english, koreana]

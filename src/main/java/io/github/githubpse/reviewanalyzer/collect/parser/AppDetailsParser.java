@@ -14,6 +14,8 @@ import io.github.githubpse.reviewanalyzer.collect.exception.AppNotAvailableExcep
 import io.github.githubpse.reviewanalyzer.collect.exception.SteamResponseException;
 import io.github.githubpse.reviewanalyzer.collect.parser.SupportedLanguagesParser.KoreanSupport;
 import java.time.LocalDate;
+import java.util.HashSet;
+import java.util.Set;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -57,7 +59,27 @@ public class AppDetailsParser {
 				parsedReleaseDate,
 				optionalBoolean(releaseDate, "coming_soon"),
 				optionalBoolean(data, "is_free"),
-				parsePrice(data));
+				parsePrice(data),
+				parseContentDescriptorIds(data));
+	}
+
+	/** content_descriptors.ids. 없거나 null 이면 빈 집합, 배열이 아니거나 숫자가 아닌 값이 있으면 형식 이상 */
+	private Set<Integer> parseContentDescriptorIds(JsonNode data) {
+		JsonNode ids = data.path("content_descriptors").path("ids");
+		if (ids.isMissingNode() || ids.isNull()) {
+			return Set.of();
+		}
+		if (!ids.isArray()) {
+			throw new SteamResponseException("content_descriptors.ids 가 배열이 아님");
+		}
+		Set<Integer> result = new HashSet<>();
+		for (JsonNode id : ids) {
+			if (!id.canConvertToInt() || !id.isIntegralNumber()) {
+				throw new SteamResponseException("content_descriptors.ids 에 숫자가 아닌 값: " + id);
+			}
+			result.add(id.intValue());
+		}
+		return result;
 	}
 
 	private PriceInfo parsePrice(JsonNode data) {

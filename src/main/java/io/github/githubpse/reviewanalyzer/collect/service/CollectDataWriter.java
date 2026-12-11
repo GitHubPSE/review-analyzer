@@ -88,7 +88,7 @@ public class CollectDataWriter {
 		}
 	}
 
-	/** 순위를 기록할 게임. rank 는 상점 순위(묶음 상품·비게임 줄도 세므로 건너뛰는 번호가 있을 수 있다). */
+	/** 순위를 기록할 게임. rank 는 순위를 기록하는 게임만 센 번호(1부터 빈칸 없음)다. */
 	public record RankedGame(Long gameId, int rank) {
 	}
 

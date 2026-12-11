@@ -55,9 +55,12 @@ public record SteamProperties(
 	 * @param pageSize       순위 페이지 1번에 받는 개수
 	 * @param excludedAppIds Steam 이 type=game 으로 분류하지만 게임이 아닌 앱(예: Wallpaper Engine).
 	 *                       수집하지 않고 TOP 자리도 세지 않는다. 이미 수집한 데이터는 남는다
+	 * @param excludedContentDescriptors appdetails content_descriptors.ids 에 이 중 하나라도 있으면 수집하지 않고
+	 *                       순위 번호도 차지하지 않는다(3 = 성인 전용 성적 콘텐츠). 비우면 이 필터는 꺼진다
 	 */
 	public record Collect(boolean enabled, String cron, boolean runOnStartup, int topGames, int freeMaxRank,
-			int maxRank, int pageSize, Set<Long> excludedAppIds, Review review) {
+			int maxRank, int pageSize, Set<Long> excludedAppIds, Set<Integer> excludedContentDescriptors,
+			Review review) {
 
 		public Collect {
 			if (topGames < 1) {
@@ -75,6 +78,8 @@ public record SteamProperties(
 				throw new IllegalArgumentException("steam.collect.page-size 는 1 이상이어야 합니다: " + pageSize);
 			}
 			excludedAppIds = excludedAppIds == null ? Set.of() : Set.copyOf(excludedAppIds);
+			excludedContentDescriptors = excludedContentDescriptors == null
+					? Set.of() : Set.copyOf(excludedContentDescriptors);
 		}
 	}
 

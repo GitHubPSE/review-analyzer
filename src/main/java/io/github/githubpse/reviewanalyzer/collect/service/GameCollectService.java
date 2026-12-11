@@ -18,6 +18,7 @@ import java.time.ZoneId;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
@@ -43,6 +44,7 @@ public class GameCollectService {
 	private final CollectDataWriter writer;
 	private final ReviewQualityFilter qualityFilter;
 	private final SteamProperties.Review reviewConfig;
+	private final Set<Integer> excludedContentDescriptors;
 	private final Clock clock;
 
 	public GameCollectService(SteamClient steamClient, AppDetailsParser appDetailsParser,
@@ -54,13 +56,14 @@ public class GameCollectService {
 		this.writer = writer;
 		this.qualityFilter = qualityFilter;
 		this.reviewConfig = properties.collect().review();
+		this.excludedContentDescriptors = properties.collect().excludedContentDescriptors();
 		this.clock = clock;
 	}
 
 	/**
 	 * 순위에 든 게임 1개: 정보·가격·리뷰.
 	 *
-	 * @param freeAllowed 무료 게임도 리뷰까지 받을지(전체 순위 free-max-rank 위 안). false 면 무료 게임은 정보만 저장한다
+	 * @param freeAllowed 무료 게임도 리뷰까지 받을지(게임 번호 free-max-rank 위 안). false 면 무료 게임은 정보만 저장한다
 	 */
 	public CollectOutcome collect(Game game, boolean freeAllowed) {
 		long appId = game.getSteamAppId();
@@ -68,6 +71,12 @@ public class GameCollectService {
 		LocalDate today = LocalDate.ofInstant(now, COLLECT_ZONE);
 
 		AppDetails details = appDetailsParser.parse(appId, steamClient.fetchAppDetails(appId));
+		// 공개 화면에 내보내지 않을 게임은 정보·가격도 저장하지 않는다(설정을 비우면 다음 실행부터 다시 수집)
+		if (details.hasAnyContentDescriptor(excludedContentDescriptors)) {
+			log.info("[collect] 제외 콘텐츠 분류 게임 제외 appId={} 분류={} (정보·가격·리뷰 저장 안 함)",
+					appId, details.contentDescriptorIds());
+			return CollectOutcome.SKIPPED_ADULT;
+		}
 		boolean priceSaved = writer.saveDetails(game.getId(), details, today);
 		if (!details.isGame()) {
 			log.warn("[collect] 비게임 앱 제외 appId={} name={} type={} (다음 실행부터 수집하지 않음)",
@@ -107,29 +116,6 @@ public class GameCollectService {
 			return free ? CollectOutcome.COLLECTED_FREE_NO_REVIEWS : CollectOutcome.COLLECTED_NO_REVIEWS;
 		}
 		return free ? CollectOutcome.COLLECTED_FREE : CollectOutcome.COLLECTED;
-	}
-
-	/**
-	 * TOP N 밖 게임: 정보·가격만 갱신한다(리뷰는 받지 않는다). 가격 이력은 다시 받을 수 없어서 계속 쌓는다.
-	 * last_synced_at(정보·가격·리뷰 모두 성공한 시각)은 갱신하지 않는다.
-	 */
-	public CollectOutcome collectDetailsOnly(Game game) {
-		long appId = game.getSteamAppId();
-		LocalDate today = LocalDate.ofInstant(clock.instant(), COLLECT_ZONE);
-
-		AppDetails details = appDetailsParser.parse(appId, steamClient.fetchAppDetails(appId));
-		boolean priceSaved = writer.saveDetails(game.getId(), details, today);
-		if (!details.isGame()) {
-			log.warn("[collect] 비게임 앱으로 바뀜 appId={} name={} type={} (다음 실행부터 수집하지 않음)",
-					appId, details.name(), details.type());
-			return CollectOutcome.SKIPPED_NOT_GAME;
-		}
-		if (Boolean.TRUE.equals(details.free())) {
-			log.info("[collect] 무료로 바뀜 appId={} name={} (가격이 없어 다음 실행부터 순위밖 수집에서 뺌)", appId, details.name());
-			return CollectOutcome.SKIPPED_FREE;
-		}
-		log.info("[collect] 순위밖 정보·가격 appId={} name={} 가격저장={}", appId, details.name(), priceSaved);
-		return CollectOutcome.DETAILS_ONLY;
 	}
 
 	/** 처음 등록된 게임(한 번도 수집 안 함)이거나 마지막 수집일로부터 주기(일)가 지났으면 true. 날짜는 KST 기준. */

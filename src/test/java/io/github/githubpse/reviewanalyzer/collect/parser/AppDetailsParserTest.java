@@ -9,6 +9,7 @@ import io.github.githubpse.reviewanalyzer.collect.dto.PriceInfo;
 import io.github.githubpse.reviewanalyzer.collect.exception.AppNotAvailableException;
 import io.github.githubpse.reviewanalyzer.collect.exception.SteamResponseException;
 import java.time.LocalDate;
+import java.util.Set;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -101,5 +102,37 @@ class AppDetailsParserTest {
 		assertThat(details.releaseDate()).isNull();
 		assertThat(details.free()).isNull();
 		assertThat(details.price()).isNull();
+		assertThat(details.contentDescriptorIds()).isEmpty();
+	}
+
+	@Test
+	void 콘텐츠_분류_번호를_읽는다() {
+		AppDetails details = parser.parse(4107690, read("appdetails_4107690_adult.json"));
+
+		assertThat(details.contentDescriptorIds()).containsExactlyInAnyOrder(1, 3, 4, 5);
+		assertThat(details.hasAnyContentDescriptor(Set.of(3))).isTrue();
+		assertThat(details.hasAnyContentDescriptor(Set.of(2))).isFalse();
+		// 설정을 비우면 어떤 번호가 있어도 제외하지 않는다
+		assertThat(details.hasAnyContentDescriptor(Set.of())).isFalse();
+	}
+
+	@Test
+	void 콘텐츠_분류_ids가_비어_있거나_null이면_빈_집합이다() {
+		assertThat(parser.parse(10, """
+				{"10": {"success": true, "data": {"name": "X", "content_descriptors": {"ids": [], "notes": null}}}}
+				""").contentDescriptorIds()).isEmpty();
+		assertThat(parser.parse(10, """
+				{"10": {"success": true, "data": {"name": "X", "content_descriptors": {"ids": null}}}}
+				""").contentDescriptorIds()).isEmpty();
+	}
+
+	@Test
+	void 콘텐츠_분류_ids가_배열이_아니거나_숫자가_아니면_예외가_발생한다() {
+		assertThatThrownBy(() -> parser.parse(10, """
+				{"10": {"success": true, "data": {"name": "X", "content_descriptors": {"ids": "3"}}}}
+				""")).isInstanceOf(SteamResponseException.class);
+		assertThatThrownBy(() -> parser.parse(10, """
+				{"10": {"success": true, "data": {"name": "X", "content_descriptors": {"ids": ["3"]}}}}
+				""")).isInstanceOf(SteamResponseException.class);
 	}
 }

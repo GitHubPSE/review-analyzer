@@ -7,7 +7,7 @@ import java.time.Instant;
  * 게임 목록 항목. 수집 중(COLLECTING)이면 아직 받지 못한 필드는 null 이다.
  * price 는 무료 게임이거나 가격 이력이 없으면 null.
  * rank 는 화면에 보여 줄 순위다. 무료 포함 목록이면 storeRank 와 같고, 유료만 보는 목록이면 1부터 다시 매긴다.
- * storeRank 는 Steam 상점 한국 "최고 인기" 순위(상점 화면 번호 그대로)로, 뺀 줄 때문에 번호가 건너뛸 수 있다.
+ * storeRank 는 Steam 상점 한국 "최고 인기" 순위를 게임만 센 번호(1부터 빈칸 없음)다. 제외 앱·비게임 등 뺀 줄은 번호를 차지하지 않는다.
  * storeRankedAt 은 이 순위를 반영한 시각(수집 시각). 화면은 "기준 날짜"로 보여 준다.
  */
 public record GameSummaryResponse(
