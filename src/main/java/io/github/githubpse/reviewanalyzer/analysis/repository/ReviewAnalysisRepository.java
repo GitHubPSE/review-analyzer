@@ -14,14 +14,15 @@ import org.springframework.data.repository.query.Param;
 public interface ReviewAnalysisRepository extends JpaRepository<ReviewAnalysis, Long> {
 
 	/**
-	 * 이 프롬프트 버전으로 아직 분석하지 않은 리뷰. 상점 순위가 높은 게임부터, 게임 안에서는 도움이 됨 많은 순.
+	 * 이 프롬프트 버전으로 아직 분석하지 않은 창문 안 리뷰. 상점 순위가 높은 게임부터, 게임 안에서는 도움이 됨 많은 순.
+	 * 창문 밖 리뷰는 화면에 쓰지 않고 보관 기간이 지나면 지워지므로 분석하지 않는다.
 	 * 쌓인 리뷰를 다 처리하는 동안에도 상위 게임부터 결과가 채워진다. 실패(FAILED)도 분석한 것으로 친다.
 	 */
 	@Query(value = """
 			SELECT r.id AS id, r.content AS content
 			FROM review r
 			JOIN game g ON g.id = r.game_id
-			WHERE NOT EXISTS (
+			WHERE r.in_window AND NOT EXISTS (
 			  SELECT 1 FROM review_analysis a WHERE a.review_id = r.id AND a.prompt_version = :promptVersion
 			)
 			ORDER BY g.store_rank NULLS LAST, r.game_id, r.votes_up DESC, r.id
@@ -29,9 +30,10 @@ public interface ReviewAnalysisRepository extends JpaRepository<ReviewAnalysis, 
 			""", nativeQuery = true)
 	List<PendingReview> findPending(@Param("promptVersion") String promptVersion, @Param("limit") int limit);
 
+	/** findPending 과 같은 기준(창문 안, 이 버전 분석 없음)의 남은 리뷰 수 */
 	@Query(value = """
 			SELECT COUNT(*) FROM review r
-			WHERE NOT EXISTS (
+			WHERE r.in_window AND NOT EXISTS (
 			  SELECT 1 FROM review_analysis a WHERE a.review_id = r.id AND a.prompt_version = :promptVersion
 			)
 			""", nativeQuery = true)

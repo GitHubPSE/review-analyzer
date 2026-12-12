@@ -90,6 +90,7 @@ class AnalysisJobTest {
 				review(top, "A-votes-5", 5),
 				review(top, "A-votes-50", 50),
 				review(top, "A-votes-20", 20)));
+		jdbcTemplate.update("update review set in_window = true");   // 분석은 창문 안 리뷰만 한다
 
 		given(ollamaClient.chat(anyString(), anyString(), any(), anyInt())).willAnswer(invocation -> {
 			String message = invocation.getArgument(1);
@@ -113,6 +114,16 @@ class AnalysisJobTest {
 				WHERE r.content = 'A-votes-50'
 				""")).containsExactly(Map.of("content", "A-votes-50", "status", "SUCCESS", "model_name", "qwen3.5:27b",
 				"prompt_version", "aspect-v4", "aspect", "story", "value", "positive"));
+	}
+
+	@Test
+	void 창문_밖_리뷰는_분석하지_않고_남은_수에도_세지_않는다() {
+		jdbcTemplate.update("update review set in_window = false where steam_review_id = 'A-votes-50'");
+
+		AnalysisJob.Result result = analysisJob.run("테스트", LATER, Integer.MAX_VALUE);
+
+		assertThat(result).isEqualTo(new AnalysisJob.Result(3, 0, 0, AnalysisJob.StopReason.DONE));
+		assertThat(String.join("", requests)).doesNotContain("A-votes-50");
 	}
 
 	@Test

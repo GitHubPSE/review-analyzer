@@ -114,6 +114,7 @@ public class GameCollectService {
 		if (firstDay) {
 			fetchHelpful(appId, game.getId(), purchaseType, fetch);
 			fetchRecent(appId, game.getId(), purchaseType, true, fetch);
+			trimHelpfulToWindow(game.getId(), fetch);
 		} else {
 			fetchRecent(appId, game.getId(), purchaseType, false, fetch);
 			if (helpfulDue) {
@@ -180,6 +181,26 @@ public class GameCollectService {
 			PageResult result = fetchPages(appId, language, ReviewSort.HELPFUL, purchaseType, need, null, fetch,
 					fetch.helpfulPassed, fetch.helpfulSeen);
 			fetch.helpfulReceived += result.received();
+		}
+	}
+
+	/**
+	 * 첫날은 최신순이 모자랄 때를 대비해 도움이 됨 순을 창문 크기까지 받는다. 최신순을 받은 뒤 창문에 들어갈 수 없는 뒷순위는
+	 * 저장하지 않고 버린다(목표를 넘은 통과분은 버린다는 원칙). 남길 수 = 창문 크기 − 최신순 칸이 차지할 수 + 두 칸에 겹친 수.
+	 * 겹침은 자르기 전 목록과 비교해 넉넉하게 센다(창문이 모자라지 않게, 창문 밖 몇 건을 더 저장할 수 있다).
+	 */
+	private void trimHelpfulToWindow(Long gameId, ReviewFetch fetch) {
+		long recentCount = reviewConfig.languages().stream()
+				.mapToLong(language -> reviewRepository.countRecentFetched(gameId, language)).sum()
+				+ fetch.recentPassed.size();
+		int recentTaken = (int) Math.min(recentCount, reviewConfig.recentSlot());
+		Set<String> helpfulIds = new HashSet<>();
+		fetch.helpfulPassed.forEach(item -> helpfulIds.add(item.steamReviewId()));
+		int overlap = (int) Math.min(recentTaken, fetch.recentPassed.stream()
+				.filter(item -> helpfulIds.contains(item.steamReviewId())).count());
+		int keep = reviewConfig.windowSize() - recentTaken + overlap;
+		if (fetch.helpfulPassed.size() > keep) {
+			fetch.helpfulPassed.subList(keep, fetch.helpfulPassed.size()).clear();
 		}
 	}
 

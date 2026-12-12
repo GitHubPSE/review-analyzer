@@ -182,6 +182,30 @@ class ReviewWindowCollectTest {
 	}
 
 	@Test
+	void 첫날_최신순이_칸을_채우면_창문에_못_들어갈_도움이_됨_순_뒷순위는_저장하지_않는다() {
+		givenHelpful("koreana", review("h1", 10), review("h2", 20), review("h3", 30), review("h4", 40), review("h5", 50));
+		givenRecent("koreana", "*", "*", review("r3", 300), review("r2", 200), review("r1", 100));
+
+		collectJob.run();
+
+		// 창문 5 = 도움 2 + 최신 3. 도움순은 5건까지 받았지만 h3~h5 는 창문에 못 들어가 버린다
+		assertThat(all()).containsOnlyKeys("h1", "h2", "r3", "r2", "r1");
+		assertThat(window()).hasSize(5);
+	}
+
+	@Test
+	void 첫날_두_칸에_겹친_리뷰만큼은_도움이_됨_순을_더_남긴다() {
+		givenHelpful("koreana", review("h1", 10), review("h2", 20), review("r3", 300), review("h4", 40), review("h5", 50));
+		givenRecent("koreana", "*", "*", review("r3", 300), review("r2", 200), review("r1", 100));
+
+		collectJob.run();
+
+		// r3 이 두 칸에 겹쳐 도움순을 3건(h1 h2 r3) 남기고, 창문은 5건이 다 찬다
+		assertThat(all()).containsOnlyKeys("h1", "h2", "r3", "r2", "r1");
+		assertThat(window()).hasSize(5);
+	}
+
+	@Test
 	void 도움이_됨_순이_모자라면_남는_자리를_최신순으로_채운다() {
 		givenHelpful("koreana", review("h1", 10));
 		givenRecent("koreana", "*", "*", review("r4", 400), review("r3", 300), review("r2", 200), review("r1", 100),
