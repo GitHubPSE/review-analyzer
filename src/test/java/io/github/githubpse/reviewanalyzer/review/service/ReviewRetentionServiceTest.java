@@ -24,25 +24,25 @@ class ReviewRetentionServiceTest {
 	ReviewRepository reviewRepository = mock(ReviewRepository.class);
 
 	@Test
-	void 보관_기간보다_오래된_리뷰를_지운다() {
-		given(reviewRepository.deleteWrittenBefore(any())).willReturn(7);
+	void 창문_밖이고_보관_기간보다_오래_전에_수집한_리뷰를_지운다() {
+		given(reviewRepository.deleteOutOfWindowCollectedBefore(any())).willReturn(7);
 		ReviewRetentionService service = service(365);
 
 		int deleted = service.deleteExpired();
 
 		assertThat(deleted).isEqualTo(7);
-		then(reviewRepository).should().deleteWrittenBefore(NOW.minus(Duration.ofDays(365)));
+		then(reviewRepository).should().deleteOutOfWindowCollectedBefore(NOW.minus(Duration.ofDays(365)));
 	}
 
 	@Test
 	void 보관_기간은_설정값을_따른다() {
 		service(30).deleteExpired();
 
-		then(reviewRepository).should().deleteWrittenBefore(Instant.parse("2026-10-15T16:00:00Z"));
+		then(reviewRepository).should().deleteOutOfWindowCollectedBefore(Instant.parse("2026-10-15T16:00:00Z"));
 	}
 
 	private ReviewRetentionService service(int retentionDays) {
-		SteamProperties.Review review = new SteamProperties.Review(List.of("koreana"), 50, 10, retentionDays, 7,
+		SteamProperties.Review review = new SteamProperties.Review(List.of("koreana"), 250, 250, 100, 10, 365, 7, true, false,
 				retentionDays, new SteamProperties.Quality(Map.of("koreana", 15), 30));
 		SteamProperties properties = new SteamProperties("https://store", "https://api", Duration.ofSeconds(5),
 				Duration.ofSeconds(10), Duration.ZERO,

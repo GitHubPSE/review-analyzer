@@ -60,6 +60,11 @@ public interface ReviewAnalysisRepository extends JpaRepository<ReviewAnalysis, 
 
 	long countByPromptVersionAndStatus(String promptVersion, AnalysisStatus status);
 
+	/** 주어진 리뷰의 분석을 모두 지운다(수정된 리뷰를 다시 분석하게). review_aspect 는 ON DELETE CASCADE 로 함께 지워진다 */
+	@Modifying(flushAutomatically = true)
+	@Query(value = "DELETE FROM review_analysis WHERE review_id IN (:reviewIds)", nativeQuery = true)
+	int deleteByReviewIds(@Param("reviewIds") List<Long> reviewIds);
+
 	/** 이 버전이 아닌 분석을 모두 지운다. review_aspect 는 ON DELETE CASCADE 로 함께 지워진다 */
 	@Modifying
 	@Query(value = "DELETE FROM review_analysis WHERE prompt_version <> :promptVersion", nativeQuery = true)

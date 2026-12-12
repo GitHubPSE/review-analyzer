@@ -338,3 +338,9 @@ SELECT id, aspect, value FROM (
     UNION ALL SELECT id, 'gameplay', 'positive'
       FROM ranked WHERE app_id = 413150 AND rn <= 3
 ) AS aspects;
+
+-- 샘플 리뷰는 모두 창문 안으로 둔다(운영에서는 수집이 게임마다 창문을 계산한다). 도움이 됨 순 칸 후보로 표시한다
+UPDATE review r SET in_window = TRUE, helpful_rank = ranked.rn
+FROM (SELECT id, ROW_NUMBER() OVER (PARTITION BY game_id, language ORDER BY votes_up DESC, id DESC) AS rn
+      FROM review WHERE game_id IN (SELECT id FROM game WHERE steam_app_id IN (1245620, 1086940, 413150, 730, 1091500))) ranked
+WHERE r.id = ranked.id;

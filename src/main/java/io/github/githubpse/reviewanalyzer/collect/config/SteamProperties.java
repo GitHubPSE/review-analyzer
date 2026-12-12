@@ -84,43 +84,43 @@ public record SteamProperties(
 	}
 
 	/**
-	 * 리뷰 수집·보관 설정.
-	 * 리뷰는 언어마다 "도움이 됨 순"만 받는다(최신순은 받지 않는다).
+	 * 리뷰 수집·보관 설정. 게임마다 리뷰 창문(도움이 됨 순 칸 + 최신순 칸)을 채운다.
+	 * 각 칸은 languages 의 앞 언어부터 채우고 모자라면 다음 언어로 채운다.
 	 *
-	 * @param languages           수집할 리뷰 언어 (Steam API 언어 코드)
-	 * @param helpfulCount        언어별 "도움이 됨 순" 목표 수(품질 기준을 통과한 수). 넘는 통과분은 버린다
-	 * @param maxPagesPerLanguage 한 번 수집에서 언어마다 받을 최대 페이지 수(100건씩). 요청 폭주를 막는 안전장치
-	 * @param helpfulDayRange     "도움이 됨 순" 대상 기간(일). 1 이상, retentionDays 이하
-	 * @param helpfulIntervalDays "도움이 됨 순" 수집 주기(일). 처음 등록된 게임은 주기와 상관없이 수집한다
-	 * @param retentionDays       보관 기간(일). 작성일이 이보다 오래된 리뷰는 수집 뒤 정리 단계에서 지운다
+	 * @param languages           수집할 리뷰 언어(Steam API 언어 코드). 앞에 둔 언어부터 칸을 채운다
+	 * @param helpfulSlot         도움이 됨 순 칸 크기. 다른 칸이 모자라면 남는 자리를 이 칸으로 채운다
+	 * @param recentSlot          최신순 칸 크기. 다른 칸이 모자라면 남는 자리를 이 칸으로 채운다
+	 * @param recentDailyCap      이미 있는 게임의 최신순 하루 최대 수(품질 기준 통과 수, 언어 합계). 첫날은 상한 없이 칸까지
+	 * @param maxPagesPerLanguage 한 번 수집에서 정렬·언어마다 받을 최대 페이지 수(100건씩). 요청 폭주를 막는 안전장치
+	 * @param helpfulDayRange     "도움이 됨 순" 대상 기간(일)
+	 * @param helpfulIntervalDays "도움이 됨 순" 수집 주기(일)
+	 * @param helpfulWeekdaySplit true 면 도움이 됨 순을 게임마다 정해진 요일(게임 id % 7)에만 받아 하루 요청량을 고르게 한다
+	 * @param fillAllToday        true 면 이번 실행은 요일·주기·하루 상한을 무시하고 모든 게임의 창문을 채운다(배포 첫날 수동 수집용)
+	 * @param retentionDays       창문 밖 리뷰를 수집하고 이 일수가 지나면 정리 단계에서 지운다. 창문 안 리뷰는 지우지 않는다
 	 * @param quality             저장하지 않을 리뷰(플레이 시간 짧음, 너무 짧음, 같은 글자 반복) 기준
 	 */
 	public record Review(
 			List<String> languages,
-			int helpfulCount,
+			int helpfulSlot,
+			int recentSlot,
+			int recentDailyCap,
 			int maxPagesPerLanguage,
 			int helpfulDayRange,
 			int helpfulIntervalDays,
+			boolean helpfulWeekdaySplit,
+			boolean fillAllToday,
 			int retentionDays,
 			Quality quality) {
 
 		public Review {
 			languages = List.copyOf(languages);
-			if (helpfulCount < 1) {
-				throw new IllegalArgumentException("steam.collect.review.helpful-count 는 1 이상이어야 합니다: " + helpfulCount);
-			}
-			if (maxPagesPerLanguage < 1) {
-				throw new IllegalArgumentException(
-						"steam.collect.review.max-pages-per-language 는 1 이상이어야 합니다: " + maxPagesPerLanguage);
-			}
-			if (retentionDays < 1) {
-				throw new IllegalArgumentException("steam.collect.review.retention-days 는 1 이상이어야 합니다: " + retentionDays);
-			}
-			// 보관 기간보다 넓은 범위를 받으면 받자마자 지우고 다음 주기에 다시 받는다
-			if (helpfulDayRange < 1 || helpfulDayRange > retentionDays) {
-				throw new IllegalArgumentException("steam.collect.review.helpful-day-range 는 1 이상, retention-days("
-						+ retentionDays + ") 이하여야 합니다: " + helpfulDayRange);
-			}
+			positive("helpful-slot", helpfulSlot);
+			positive("recent-slot", recentSlot);
+			positive("recent-daily-cap", recentDailyCap);
+			positive("max-pages-per-language", maxPagesPerLanguage);
+			positive("helpful-day-range", helpfulDayRange);
+			positive("helpful-interval-days", helpfulIntervalDays);
+			positive("retention-days", retentionDays);
 			if (quality == null) {
 				throw new IllegalArgumentException("steam.collect.review.quality 설정이 필요합니다");
 			}
@@ -129,6 +129,17 @@ public record SteamProperties(
 					throw new IllegalArgumentException(
 							"steam.collect.review.quality.min-length." + language + " 설정이 필요합니다");
 				}
+			}
+		}
+
+		/** 창문 전체 크기(두 칸 합) */
+		public int windowSize() {
+			return helpfulSlot + recentSlot;
+		}
+
+		private static void positive(String key, int value) {
+			if (value < 1) {
+				throw new IllegalArgumentException("steam.collect.review." + key + " 는 1 이상이어야 합니다: " + value);
 			}
 		}
 	}

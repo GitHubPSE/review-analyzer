@@ -153,6 +153,6 @@ class AspectSummaryQueryServiceTest {
 	private Review review(Game target) {
 		String id = "aspect-summary-" + (++seq);
 		return reviewRepository.save(Review.of(target, id, "koreana", true, id, 60, 0,
-				Instant.parse("2026-11-01T00:00:00Z"), Instant.parse("2026-11-30T16:00:00Z")));
+				Instant.parse("2026-11-01T00:00:00Z"), null, Instant.parse("2026-11-30T16:00:00Z")));
 	}
 }

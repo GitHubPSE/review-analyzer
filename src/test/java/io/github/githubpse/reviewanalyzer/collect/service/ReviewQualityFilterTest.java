@@ -114,7 +114,7 @@ class ReviewQualityFilterTest {
 
 	@Test
 	void 추천_수는_보지_않는다() {
-		ReviewItem noVotes = new ReviewItem("r-1", "koreana", true, GOOD_KO, 600, 0, Instant.parse("2026-11-01T00:00:00Z"));
+		ReviewItem noVotes = new ReviewItem("r-1", "koreana", true, GOOD_KO, 600, 0, Instant.parse("2026-11-01T00:00:00Z"), null);
 
 		assertThat(filter.check(noVotes)).isEmpty();
 	}
@@ -132,7 +132,7 @@ class ReviewQualityFilterTest {
 	private static ReviewQualityFilter filter() {
 		SteamProperties.Quality quality = new SteamProperties.Quality(Map.of("koreana", 15, "english", 30), 30);
 		SteamProperties.Review review = new SteamProperties.Review(
-				List.of("english", "koreana"), 50, 10, 365, 7, 365, quality);
+				List.of("koreana", "english"), 250, 250, 100, 10, 365, 7, true, false, 365, quality);
 		SteamProperties properties = new SteamProperties("https://store", "https://api", Duration.ofSeconds(5),
 				Duration.ofSeconds(10), Duration.ZERO,
 				new SteamProperties.Block(List.of(Duration.ofSeconds(5)), Duration.ofSeconds(60)),
@@ -141,6 +141,6 @@ class ReviewQualityFilterTest {
 	}
 
 	private static ReviewItem review(String language, String content, Integer playtime) {
-		return new ReviewItem("r-1", language, true, content, playtime, 10, Instant.parse("2026-11-01T00:00:00Z"));
+		return new ReviewItem("r-1", language, true, content, playtime, 10, Instant.parse("2026-11-01T00:00:00Z"), null);
 	}
 }

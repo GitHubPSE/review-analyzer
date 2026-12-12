@@ -190,6 +190,6 @@ class AnalysisJobTest {
 	}
 
 	private static Review review(Game game, String content, int votesUp) {
-		return Review.of(game, content, "koreana", true, content, 60, votesUp, NOW.minusSeconds(86400), NOW);
+		return Review.of(game, content, "koreana", true, content, 60, votesUp, NOW.minusSeconds(86400), null, NOW);
 	}
 }

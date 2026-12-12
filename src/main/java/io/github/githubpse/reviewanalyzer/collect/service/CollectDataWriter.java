@@ -1,9 +1,11 @@
 package io.github.githubpse.reviewanalyzer.collect.service;
 
+import io.github.githubpse.reviewanalyzer.analysis.repository.ReviewAnalysisRepository;
 import io.github.githubpse.reviewanalyzer.catalog.entity.Game;
 import io.github.githubpse.reviewanalyzer.catalog.entity.GamePriceHistory;
 import io.github.githubpse.reviewanalyzer.catalog.repository.GamePriceHistoryRepository;
 import io.github.githubpse.reviewanalyzer.catalog.repository.GameRepository;
+import io.github.githubpse.reviewanalyzer.collect.config.SteamProperties;
 import io.github.githubpse.reviewanalyzer.collect.dto.AppDetails;
 import io.github.githubpse.reviewanalyzer.collect.dto.PriceInfo;
 import io.github.githubpse.reviewanalyzer.collect.dto.ReviewItem;
@@ -12,6 +14,9 @@ import io.github.githubpse.reviewanalyzer.review.entity.Review;
 import io.github.githubpse.reviewanalyzer.review.repository.ReviewRepository;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -29,12 +34,17 @@ public class CollectDataWriter {
 	private final GameRepository gameRepository;
 	private final GamePriceHistoryRepository priceHistoryRepository;
 	private final ReviewRepository reviewRepository;
+	private final ReviewAnalysisRepository reviewAnalysisRepository;
+	private final SteamProperties.Review reviewConfig;
 
 	public CollectDataWriter(GameRepository gameRepository, GamePriceHistoryRepository priceHistoryRepository,
-			ReviewRepository reviewRepository) {
+			ReviewRepository reviewRepository, ReviewAnalysisRepository reviewAnalysisRepository,
+			SteamProperties properties) {
 		this.gameRepository = gameRepository;
 		this.priceHistoryRepository = priceHistoryRepository;
 		this.reviewRepository = reviewRepository;
+		this.reviewAnalysisRepository = reviewAnalysisRepository;
+		this.reviewConfig = properties.collect().review();
 	}
 
 	/**
@@ -68,7 +78,7 @@ public class CollectDataWriter {
 	}
 
 	/**
-	 * 오늘 고른 게임(유료 TOP N + 순위 안 무료)에 상점 순위를 기록하고, 그 밖의 게임은 순위를 비운다.
+	 * 오늘 고른 게임(유료 TOP N + 순위 안 무료)에 상점 순위를 기록하고, 그 밖의 게임은 순위를 비우고 리뷰를 모두 창문 밖으로 뺀다.
 	 * 목록 API 가 순위로 대상을 고르므로 한 트랜잭션에서 바꾼다.
 	 */
 	@Transactional
@@ -76,10 +86,15 @@ public class CollectDataWriter {
 		Map<Long, RankedGame> byGameId = new LinkedHashMap<>();
 		ranked.forEach(r -> byGameId.put(r.gameId(), r));
 
+		List<Long> dropped = new ArrayList<>();
 		for (Game game : gameRepository.findRanked()) {
 			if (!byGameId.containsKey(game.getId())) {
 				game.dropFromStoreRanking();
+				dropped.add(game.getId());
 			}
+		}
+		if (!dropped.isEmpty()) {
+			reviewRepository.clearWindow(dropped);
 		}
 		for (RankedGame r : byGameId.values()) {
 			Game game = gameRepository.findById(r.gameId())
@@ -93,38 +108,116 @@ public class CollectDataWriter {
 	}
 
 	/**
-	 * 새 리뷰만 저장하고 리뷰 요약을 갱신한 뒤 동기화 시각을 기록한다. 품질 기준은 호출하는 쪽에서 이미 적용했다.
+	 * 받은 리뷰를 저장하고 게임의 리뷰 창문을 다시 계산한 뒤 리뷰 요약·동기화 시각을 기록한다. 품질 기준은 호출하는 쪽에서 이미 적용했다.
 	 *
-	 * @param helpfulCollected 이번 실행에 "도움이 됨 순"까지 수집했으면 true → helpful_reviews_synced_at 갱신
-	 * @return 새로 저장한 리뷰 수
+	 * <ul>
+	 *   <li>새 리뷰는 저장하고, 이미 있는 리뷰는 다시 받은 값으로 갱신한다(도움이 됨 수, 수정된 본문).
+	 *       본문을 덮어쓴 리뷰는 예전 분석을 지워 다시 분석하게 한다.</li>
+	 *   <li>도움이 됨 순 차례였으면 예전 순위를 지우고 이번 순서로 다시 매긴다. Steam 이 0건을 돌려줬으면 예전 순위와 수집 시각은 두고
+	 *       다음 날 다시 받게 표시한다.</li>
+	 *   <li>다시 받았는데 품질 기준에 걸린 기존 리뷰는 두 칸 후보에서 뺀다.</li>
+	 * </ul>
+	 *
+	 * @return 새로 저장한 리뷰 수와 다시 분석하게 된(본문을 덮어쓴) 리뷰 수
 	 */
 	@Transactional
-	public int saveReviews(Long gameId, ReviewSummary summary, List<ReviewItem> items, Instant collectedAt,
-			boolean helpfulCollected) {
+	public SavedReviews saveReviews(Long gameId, ReviewSummary summary, ReviewBatch batch, Instant collectedAt) {
+		// Steam 이 0건을 돌려준 날은 받지 않은 것으로 보고 예전 순위를 그대로 둔다(일시적인 0건에 창문이 흔들리지 않게)
+		boolean rerank = batch.helpfulFetched() && batch.helpfulReceived() > 0;
+		if (rerank) {
+			reviewRepository.clearHelpfulRanks(gameId);   // 영속성 컨텍스트를 비우므로 엔티티를 읽기 전에 한다
+		}
 		Game game = gameRepository.findById(gameId)
 				.orElseThrow(() -> new IllegalStateException("game not found: " + gameId));
 
-		// 페이지를 넘기는 사이 같은 리뷰가 두 페이지에 걸칠 수 있어 먼저 메모리에서 중복 제거
-		Map<String, ReviewItem> unique = new LinkedHashMap<>();
-		items.forEach(item -> unique.putIfAbsent(item.steamReviewId(), item));
+		Set<String> ids = new HashSet<>();
+		batch.helpfulPassed().forEach(item -> ids.add(item.steamReviewId()));
+		batch.recentPassed().forEach(item -> ids.add(item.steamReviewId()));
+		batch.rejected().forEach(item -> ids.add(item.steamReviewId()));
+		Map<String, Review> stored = new HashMap<>();
+		if (!ids.isEmpty()) {
+			reviewRepository.findBySteamReviewIdIn(ids).forEach(r -> stored.put(r.getSteamReviewId(), r));
+		}
 
-		Set<String> existing = unique.isEmpty()
-				? Set.of()
-				: reviewRepository.findExistingSteamReviewIds(unique.keySet());
+		Counts counts = new Counts();
+		Map<String, Integer> rankByLanguage = new HashMap<>();
+		Set<String> ranked = new HashSet<>();
+		for (ReviewItem item : batch.helpfulPassed()) {
+			Review review = upsert(game, item, stored, collectedAt, counts);
+			// 페이지를 넘기는 사이 같은 리뷰가 두 페이지에 걸칠 수 있어 처음 나온 순서만 쓴다
+			if (ranked.add(item.steamReviewId())) {
+				review.rankInHelpful(rankByLanguage.merge(item.language(), 1, Integer::sum));
+			}
+		}
+		for (ReviewItem item : batch.recentPassed()) {
+			upsert(game, item, stored, collectedAt, counts).markRecentFetched();
+		}
+		for (ReviewItem item : batch.rejected()) {
+			Review review = stored.get(item.steamReviewId());
+			if (review != null) {
+				refresh(review, item, counts);
+				review.excludeFromSlots();
+			}
+		}
+		if (!counts.modified.isEmpty()) {
+			reviewAnalysisRepository.deleteByReviewIds(counts.modified);
+		}
+		reviewRepository.flush();
 
-		List<Review> newReviews = unique.values().stream()
-				.filter(item -> !existing.contains(item.steamReviewId()))
-				.map(item -> Review.of(game, item.steamReviewId(), item.language(), item.positive(),
-						item.content(), item.playtimeAtReview(), item.votesUp(), item.writtenAt(), collectedAt))
-				.toList();
-		reviewRepository.saveAll(newReviews);
+		Set<Long> window = ReviewWindowCalculator.select(reviewRepository.findWindowCandidates(gameId),
+				reviewConfig.languages(), reviewConfig.helpfulSlot(), reviewConfig.recentSlot());
+		reviewRepository.updateWindow(gameId, window.toArray(Long[]::new));
 
+		game = gameRepository.findById(gameId).orElseThrow();   // 위의 UPDATE 가 영속성 컨텍스트를 비웠다
 		game.updateReviewSummary(summary.reviewScore(), summary.totalPositive(),
 				summary.totalNegative(), summary.totalReviews());
 		game.markSynced(collectedAt);
-		if (helpfulCollected) {
-			game.markHelpfulReviewsSynced(collectedAt);
+		if (batch.helpfulFetched()) {
+			if (batch.helpfulReceived() > 0) {
+				game.markHelpfulReviewsSynced(collectedAt);
+			} else {
+				game.markHelpfulReviewsEmpty(collectedAt);
+			}
 		}
-		return newReviews.size();
+		return new SavedReviews(counts.created, counts.modified.size(), window.size());
+	}
+
+	/** 이미 있으면 다시 받은 값으로 갱신하고, 없으면 새로 만든다(같은 실행에서 두 번 나오면 처음 만든 것을 쓴다) */
+	private Review upsert(Game game, ReviewItem item, Map<String, Review> stored, Instant collectedAt, Counts counts) {
+		Review review = stored.get(item.steamReviewId());
+		if (review != null) {
+			if (counts.refreshed.add(item.steamReviewId())) {
+				refresh(review, item, counts);
+			}
+			return review;
+		}
+		review = reviewRepository.save(Review.of(game, item.steamReviewId(), item.language(), item.positive(),
+				item.content(), item.playtimeAtReview(), item.votesUp(), item.writtenAt(), item.updatedAt(), collectedAt));
+		stored.put(item.steamReviewId(), review);
+		counts.refreshed.add(item.steamReviewId());
+		counts.created++;
+		return review;
+	}
+
+	private static void refresh(Review review, ReviewItem item, Counts counts) {
+		if (review.refresh(item.positive(), item.content(), item.votesUp(), item.updatedAt())) {
+			counts.modified.add(review.getId());
+		}
+	}
+
+	/**
+	 * 리뷰 저장 결과.
+	 *
+	 * @param created    새로 저장한 리뷰 수
+	 * @param modified   본문을 덮어써 다시 분석하게 된 리뷰 수
+	 * @param windowSize 다시 계산한 창문 크기
+	 */
+	public record SavedReviews(int created, int modified, int windowSize) {
+	}
+
+	private static final class Counts {
+		int created;
+		final List<Long> modified = new ArrayList<>();
+		final Set<String> refreshed = new HashSet<>();
 	}
 }

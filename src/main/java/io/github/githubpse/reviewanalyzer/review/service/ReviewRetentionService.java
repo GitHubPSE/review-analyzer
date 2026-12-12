@@ -11,7 +11,8 @@ import org.springframework.transaction.annotation.Transactional;
 
 /**
  * 보관 기간이 지난 리뷰 정리. 수집이 끝난 뒤 이어서 실행한다(수집 → 정리 → 2단계 분석).
- * 작성일(written_at)이 retention-days 보다 오래된 리뷰를 SQL DELETE 한 번으로 지운다.
+ * 창문 밖이면서 수집한 지(collected_at) retention-days 가 지난 리뷰를 SQL DELETE 한 번으로 지운다. 창문 안 리뷰는 오래돼도 지우지 않는다.
+ * 다시 창문에 들어온 리뷰도 collected_at 은 처음 값이라 보관 기간은 처음 수집한 날부터 센다.
  */
 @Slf4j
 @Service
@@ -31,9 +32,9 @@ public class ReviewRetentionService {
 	@Transactional
 	public int deleteExpired() {
 		Instant cutoff = clock.instant().minus(retention);
-		int deleted = reviewRepository.deleteWrittenBefore(cutoff);
+		int deleted = reviewRepository.deleteOutOfWindowCollectedBefore(cutoff);
 		long maxPerGame = reviewRepository.findMaxCountPerGameAndLanguage();
-		log.info("[retention] 완료 삭제={}건 기준=작성일 {} 이전 ({}일 보관) 게임·언어별최다={}건",
+		log.info("[retention] 완료 삭제={}건 기준=창문 밖이고 수집일 {} 이전 ({}일 보관) 게임·언어별최다={}건",
 				deleted, cutoff, retention.toDays(), maxPerGame);
 		return deleted;
 	}

@@ -20,10 +20,9 @@ class SteamPropertiesTest {
 	}
 
 	@Test
-	void 도움이_됨_순_기간이_보관_기간보다_길면_실패한다() {
-		assertThatThrownBy(() -> review(400, 365, QUALITY))
-				.isInstanceOf(IllegalArgumentException.class)
-				.hasMessageContaining("helpful-day-range");
+	void 도움이_됨_순_기간이_보관_기간보다_길어도_된다() {
+		// 창문 안 리뷰는 지우지 않고 보관 기간은 수집일 기준이라 두 값은 서로 묶이지 않는다
+		assertThatCode(() -> review(400, 365, QUALITY)).doesNotThrowAnyException();
 	}
 
 	@Test
@@ -31,6 +30,14 @@ class SteamPropertiesTest {
 		assertThatThrownBy(() -> review(0, 365, QUALITY))
 				.isInstanceOf(IllegalArgumentException.class)
 				.hasMessageContaining("helpful-day-range");
+	}
+
+	@Test
+	void 칸_크기와_하루_상한은_1_이상이어야_한다() {
+		assertThatThrownBy(() -> new SteamProperties.Review(List.of("koreana", "english"), 0, 250, 100, 10, 365, 7,
+				true, false, 365, QUALITY)).hasMessageContaining("helpful-slot");
+		assertThatThrownBy(() -> new SteamProperties.Review(List.of("koreana", "english"), 250, 250, 0, 10, 365, 7,
+				true, false, 365, QUALITY)).hasMessageContaining("recent-daily-cap");
 	}
 
 	@Test
@@ -52,7 +59,7 @@ class SteamPropertiesTest {
 
 	@Test
 	void 언어별_페이지_상한은_1_이상이어야_한다() {
-		assertThatThrownBy(() -> new SteamProperties.Review(List.of("english", "koreana"), 50, 0, 365, 7, 365, QUALITY))
+		assertThatThrownBy(() -> new SteamProperties.Review(List.of("koreana", "english"), 250, 250, 100, 0, 365, 7, true, false, 365, QUALITY))
 				.isInstanceOf(IllegalArgumentException.class)
 				.hasMessageContaining("max-pages-per-language");
 	}
@@ -73,6 +80,7 @@ class SteamPropertiesTest {
 	}
 
 	private static SteamProperties.Review review(int helpfulDayRange, int retentionDays, SteamProperties.Quality quality) {
-		return new SteamProperties.Review(List.of("english", "koreana"), 50, 10, helpfulDayRange, 7, retentionDays, quality);
+		return new SteamProperties.Review(List.of("koreana", "english"), 250, 250, 100, 10, helpfulDayRange, 7, true, false,
+				retentionDays, quality);
 	}
 }

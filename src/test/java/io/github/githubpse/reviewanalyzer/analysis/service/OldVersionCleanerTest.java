@@ -74,7 +74,7 @@ class OldVersionCleanerTest {
 		Game game = gameRepository.save(Game.register(999_701L));
 		for (int i = 0; i < 20; i++) {
 			String id = "cleaner-" + i;
-			reviews.add(reviewRepository.save(Review.of(game, id, "koreana", true, id, 60, 0, AT, AT)));
+			reviews.add(reviewRepository.save(Review.of(game, id, "koreana", true, id, 60, 0, AT, null, AT)));
 		}
 		// 예전 버전: 모든 리뷰에 v3 분석 + 항목
 		reviews.forEach(review -> analysisRepository.save(

@@ -1,10 +1,10 @@
 package io.github.githubpse.reviewanalyzer.review.repository;
 
+import io.github.githubpse.reviewanalyzer.review.dto.WindowCandidate;
 import io.github.githubpse.reviewanalyzer.review.entity.Review;
 import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
-import java.util.Set;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Slice;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -43,19 +43,58 @@ public interface ReviewRepository extends JpaRepository<Review, Long> {
 	List<Review> findKeysetPageAfter(@Param("gameId") Long gameId, @Param("language") String language,
 			@Param("votesUp") int votesUp, @Param("id") long id, @Param("limit") int limit);
 
-	/** 주어진 ID 중 이미 저장된 steam_review_id 만 반환한다. 빈 컬렉션은 넘기지 않는다. */
-	@Query("select r.steamReviewId from Review r where r.steamReviewId in :ids")
-	Set<String> findExistingSteamReviewIds(@Param("ids") Collection<String> ids);
-
 	/**
-	 * 작성일이 cutoff 보다 오래된 리뷰를 지운다(보관 기간 정리).
+	 * 창문 밖이면서 수집한 지 오래된(collected_at 이 cutoff 이전) 리뷰를 지운다(보관 기간 정리). 창문 안 리뷰는 지우지 않는다.
 	 * SQL DELETE 라서 2단계 분석 결과(review_analysis)는 FK 의 ON DELETE CASCADE 로 함께 지워진다.
 	 *
 	 * @return 지운 행 수
 	 */
 	@Modifying
-	@Query(value = "DELETE FROM review WHERE written_at < :cutoff", nativeQuery = true)
-	int deleteWrittenBefore(@Param("cutoff") Instant cutoff);
+	@Query(value = "DELETE FROM review WHERE NOT in_window AND collected_at < :cutoff", nativeQuery = true)
+	int deleteOutOfWindowCollectedBefore(@Param("cutoff") Instant cutoff);
+
+	/** 이미 저장된 리뷰(steam_review_id 기준). 빈 컬렉션은 넘기지 않는다 */
+	List<Review> findBySteamReviewIdIn(Collection<String> steamReviewIds);
+
+	/** 게임의 창문 후보(도움이 됨 순 순위가 있거나 최신순으로 받은 리뷰) */
+	@Query("""
+			select new io.github.githubpse.reviewanalyzer.review.dto.WindowCandidate(
+			  r.id, r.language, r.helpfulRank, r.recentFetched, r.writtenAt)
+			from Review r where r.game.id = :gameId and (r.helpfulRank is not null or r.recentFetched = true)
+			""")
+	List<WindowCandidate> findWindowCandidates(@Param("gameId") Long gameId);
+
+	/** 게임의 도움이 됨 순 순위를 모두 지운다(이번 도움이 됨 순 수집으로 다시 매기기 전) */
+	@Modifying(flushAutomatically = true, clearAutomatically = true)
+	@Query(value = "UPDATE review SET helpful_rank = NULL WHERE game_id = :gameId AND helpful_rank IS NOT NULL",
+			nativeQuery = true)
+	int clearHelpfulRanks(@Param("gameId") Long gameId);
+
+	/** 게임의 창문을 ids 로 바꾼다(ids 밖은 창문 밖) */
+	@Modifying(flushAutomatically = true, clearAutomatically = true)
+	@Query(value = "UPDATE review SET in_window = (id = ANY(CAST(:ids AS BIGINT[]))) WHERE game_id = :gameId"
+			+ " AND in_window <> (id = ANY(CAST(:ids AS BIGINT[])))", nativeQuery = true)
+	int updateWindow(@Param("gameId") Long gameId, @Param("ids") Long[] ids);
+
+	/**
+	 * 게임들의 리뷰를 모두 창문 밖으로 뺀다(상점 순위에서 빠진 날). 같은 트랜잭션에서 바꾼 게임 순위가 사라지지 않게
+	 * 영속성 컨텍스트를 비우지 않는다(이 트랜잭션은 Review 엔티티를 읽지 않는다).
+	 */
+	@Modifying(flushAutomatically = true)
+	@Query(value = "UPDATE review SET in_window = FALSE WHERE game_id IN (:gameIds) AND in_window", nativeQuery = true)
+	int clearWindow(@Param("gameIds") Collection<Long> gameIds);
+
+	/** 언어별 최신순 기준 시각: 최신순으로 받은 리뷰 중 가장 최근 작성 시각. 없으면 null */
+	@Query("select max(r.writtenAt) from Review r where r.game.id = :gameId and r.language = :language and r.recentFetched = true")
+	Instant findNewestRecentWrittenAt(@Param("gameId") Long gameId, @Param("language") String language);
+
+	/** 언어별 최신순으로 받은 리뷰 수(최신순 칸이 그 언어까지로 차 있는지 판단) */
+	@Query("select count(r) from Review r where r.game.id = :gameId and r.language = :language and r.recentFetched = true")
+	long countRecentFetched(@Param("gameId") Long gameId, @Param("language") String language);
+
+	/** 도움이 됨 순 순위가 있는 리뷰 수(도움이 됨 순 칸 후보 수) */
+	@Query("select count(r) from Review r where r.game.id = :gameId and r.helpfulRank is not null")
+	long countHelpfulRanked(@Param("gameId") Long gameId);
 
 	/** 게임·언어별 리뷰 수 중 최댓값. 게임당 상한이 필요해지는지 보려고 정리 로그에 남긴다. */
 	@Query(value = """

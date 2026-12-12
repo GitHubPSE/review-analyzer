@@ -75,6 +75,11 @@ final class JsonFields {
 		return node.isIntegralNumber() && node.canConvertToInt() ? node.intValue() : null;
 	}
 
+	static Long optionalLong(JsonNode parent, String field) {
+		JsonNode node = parent.path(field);
+		return node.isIntegralNumber() && node.canConvertToLong() ? node.longValue() : null;
+	}
+
 	static boolean requiredBoolean(JsonNode parent, String field) {
 		JsonNode node = parent.path(field);
 		if (!node.isBoolean()) {

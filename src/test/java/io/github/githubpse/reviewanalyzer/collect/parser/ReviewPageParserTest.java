@@ -31,6 +31,16 @@ class ReviewPageParserTest {
 		assertThat(first.playtimeAtReview()).isEqualTo(7810);
 		assertThat(first.votesUp()).isEqualTo(4);
 		assertThat(first.writtenAt()).isEqualTo(Instant.ofEpochSecond(1794664878));
+		assertThat(first.updatedAt()).isEqualTo(Instant.ofEpochSecond(1794664878));
+	}
+
+	@Test
+	void 수정_시각이_없으면_null_로_둔다() {
+		String json = """
+				{"response":{"reviews":[{"recommendationid":"1","author":{},"language":"koreana","review":"재밌어요",
+				"timestamp_created":100,"voted_up":true,"votes_up":0}],"cursor":"*"}}""";
+
+		assertThat(parser.parse(json).reviews().get(0).updatedAt()).isNull();
 	}
 
 	@Test
