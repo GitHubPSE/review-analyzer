@@ -113,17 +113,14 @@ public class GameCollectService {
 		// 새로 순위에 든 날(순위 밖에서 돌아온 날 포함)과 아직 한 번도 수집을 마치지 못한 게임은 창문을 당일 채운다
 		boolean firstDay = !game.isRanked() || game.getLastSyncedAt() == null || reviewConfig.fillAllToday();
 		boolean helpfulDue = isHelpfulDue(game, today, firstDay, reviewConfig);
-		ReviewFetch fetch = new ReviewFetch();
-		if (firstDay) {
-			fetchHelpful(appId, game.getId(), purchaseType, fetch);
-			fetchRecent(appId, game.getId(), purchaseType, true, fetch);
-			trimHelpfulToWindow(game.getId(), fetch);
-		} else {
-			fetchRecent(appId, game.getId(), purchaseType, false, fetch);
-			if (helpfulDue) {
-				fetchHelpful(appId, game.getId(), purchaseType, fetch);
-			}
+		// 받은 응답을 담아 두고, 플레이 시간 검사를 생략하기로 하면 같은 응답으로 한 번 더 거른다(Steam 에 다시 요청하지 않음)
+		Map<String, String> pages = new HashMap<>();
+		ReviewFetch fetch = fetchReviews(appId, game.getId(), purchaseType, firstDay, helpfulDue, false, pages);
+		PlaytimeCheck playtime = playtimeCheck(game.getId(), fetch.quality);
+		if (playtime.skip()) {
+			fetch = fetchReviews(appId, game.getId(), purchaseType, firstDay, helpfulDue, true, pages);
 		}
+		fetch.deferredLogs.forEach(Runnable::run);
 		// 도움이 됨 순에서 Steam 이 0건을 돌려줬을 때만 다음 날 다시 받는다(받았는데 모두 걸러졌으면 다시 받아도 같다)
 		boolean noReviews = helpfulDue && fetch.helpfulReceived == 0;
 		ReviewSummary summary = reviewPageParser.parseSummary(steamClient.fetchReviewSummary(appId, purchaseType));
@@ -132,9 +129,10 @@ public class GameCollectService {
 				now);
 
 		log.info("[collect] 성공 appId={} name={} 무료={} 가격저장={} 도움이됨수집={} 신규리뷰={}건 재분석={}건 창문={}건 {}"
-						+ " 페이지상한={} 최신순멈춤={}",
+						+ " 페이지상한={} 최신순멈춤={} 플레이검사생략={} 플레이시간없음={}",
 				appId, details.name(), free, priceSaved, helpfulDue, saved.created(), saved.modified(),
-				saved.windowSize(), fetch.quality.summary(), fetch.pageCapped, fetch.recentStops());
+				saved.windowSize(), fetch.quality.summary(), fetch.pageCapped, fetch.recentStops(), playtime.skip(),
+				playtime.evidence());
 		if (noReviews) {
 			log.warn("[collect] 도움순 리뷰 0건 appId={} name={} 구매기준={} (다음 날 요일과 상관없이 다시 시도)",
 					appId, details.name(), purchaseType);
@@ -147,6 +145,54 @@ public class GameCollectService {
 		}
 		CollectOutcome outcome = free ? CollectOutcome.COLLECTED_FREE : CollectOutcome.COLLECTED;
 		return new GameCollectResult(outcome, fetch.quality, fetch.pageCapped);
+	}
+
+	/** 그날 받을 리뷰를 받는다(첫날: 도움이 됨 순 → 최신순 → 창문에 못 들 도움순 버림, 평소: 최신순 → 차례면 도움이 됨 순) */
+	private ReviewFetch fetchReviews(long appId, Long gameId, ReviewPurchaseType purchaseType, boolean firstDay,
+			boolean helpfulDue, boolean skipPlaytime, Map<String, String> pages) {
+		ReviewFetch fetch = new ReviewFetch(skipPlaytime, pages);
+		if (firstDay) {
+			fetchHelpful(appId, gameId, purchaseType, fetch);
+			fetchRecent(appId, gameId, purchaseType, true, fetch);
+			trimHelpfulToWindow(gameId, fetch);
+		} else {
+			fetchRecent(appId, gameId, purchaseType, false, fetch);
+			if (helpfulDue) {
+				fetchHelpful(appId, gameId, purchaseType, fetch);
+			}
+		}
+		return fetch;
+	}
+
+	/**
+	 * 이 게임만 플레이 시간 검사를 생략할지 정한다. 통합 런처로 실행되는 게임은 Steam 이 작성 시점 플레이 시간을 기록하지 않아
+	 * 거의 모든 리뷰가 '플레이없음'으로 걸린다. 그날 받은 리뷰(최소 표본 이상)에서 플레이 시간이 없는 비율이 기준 이상이면 생략한다.
+	 * 그날 받은 수가 표본보다 적으면 이미 저장된 리뷰의 비율로 본다(생략한 날 저장된 리뷰는 플레이 시간이 비어 있다).
+	 * 판정은 저장하지 않고 매번 새로 한다.
+	 */
+	PlaytimeCheck playtimeCheck(Long gameId, ReviewQualityStats received) {
+		SteamProperties.Quality quality = reviewConfig.quality();
+		long total = received.fetched();
+		long missing = received.rejected(ReviewRejectReason.NO_PLAYTIME);   // 플레이 시간 검사가 가장 먼저라 없음 수와 같다
+		String basis = "받은리뷰";
+		if (total < quality.noPlaytimeMinSample()) {
+			total = reviewRepository.countByGameId(gameId);
+			missing = reviewRepository.countByGameIdAndPlaytimeAtReviewIsNull(gameId);
+			basis = "저장리뷰";
+		}
+		if (total < quality.noPlaytimeMinSample()) {
+			return new PlaytimeCheck(false, "표본부족");
+		}
+		boolean skip = missing >= quality.noPlaytimeSkipRatio() * total;
+		return new PlaytimeCheck(skip, missing + "/" + total + "(" + basis + ")");
+	}
+
+	/**
+	 * 플레이 시간 검사 생략 판정.
+	 *
+	 * @param evidence 로그용 판정 근거: "2280/2285(받은리뷰)", "480/500(저장리뷰)", "표본부족"
+	 */
+	record PlaytimeCheck(boolean skip, String evidence) {
 	}
 
 	/**
@@ -249,8 +295,9 @@ public class GameCollectService {
 					: RecentStop.of(result.stop());
 			fetch.recentStops.put(language, stop);
 			if (stop == RecentStop.DAILY_CAP) {
-				log.warn("[collect] 최신순 하루 상한 도달 appId={} 언어={} 상한={}건 (건너뛴 리뷰는 다시 받지 않음)",
-						appId, language, reviewConfig.recentDailyCap());
+				fetch.deferredLogs.add(() -> log.warn(
+						"[collect] 최신순 하루 상한 도달 appId={} 언어={} 상한={}건 (건너뛴 리뷰는 다시 받지 않음)",
+						appId, language, reviewConfig.recentDailyCap()));
 			}
 			capLeft -= result.passed();
 			earlierLanguages += have + result.passed();
@@ -277,13 +324,16 @@ public class GameCollectService {
 		String cursor = FIRST_CURSOR;
 		for (int pages = 0; ; pages++) {
 			if (pages == maxPages) {
-				log.info("[collect] 페이지 상한 도달 appId={} 정렬={} 언어={} 페이지={} 통과={}/{}건"
-						+ " (Steam 에 더 있을 수 있음, 모인 만큼 저장)", appId, sort, language, maxPages, passed, limit);
+				int passedSoFar = passed;
+				fetch.deferredLogs.add(() -> log.info("[collect] 페이지 상한 도달 appId={} 정렬={} 언어={} 페이지={} 통과={}/{}건"
+						+ " (Steam 에 더 있을 수 있음, 모인 만큼 저장)", appId, sort, language, maxPages, passedSoFar, limit));
 				fetch.pageCapped = true;
 				return new PageResult(PageStop.PAGE_CAP, passed, received);
 			}
-			ReviewPage page = reviewPageParser.parse(
-					steamClient.fetchReviews(appId, language, sort, purchaseType, cursor, PAGE_SIZE));
+			String pageCursor = cursor;
+			ReviewPage page = reviewPageParser.parse(fetch.pages.computeIfAbsent(
+					sort + "|" + language + "|" + purchaseType + "|" + cursor,
+					key -> steamClient.fetchReviews(appId, language, sort, purchaseType, pageCursor, PAGE_SIZE)));
 			for (ReviewItem review : page.reviews()) {
 				if (stopBefore != null && review.writtenAt().isBefore(stopBefore)) {
 					return new PageResult(overflow > 0 ? PageStop.LIMIT : PageStop.REACHED_KNOWN, passed, received);
@@ -292,7 +342,7 @@ public class GameCollectService {
 					continue;
 				}
 				received++;
-				Optional<ReviewRejectReason> reason = qualityFilter.check(review);
+				Optional<ReviewRejectReason> reason = qualityFilter.check(review, fetch.skipPlaytime);
 				fetch.quality.count(reason);
 				if (reason.isPresent()) {
 					fetch.rejected.add(review);
@@ -362,6 +412,11 @@ public class GameCollectService {
 
 	/** 게임 하나에서 이번에 받은 리뷰와 통계 */
 	private static final class ReviewFetch {
+		final boolean skipPlaytime;
+		/** 받은 응답(정렬|언어|구매기준|커서 → 본문). 다시 거를 때 같은 응답을 쓴다 */
+		final Map<String, String> pages;
+		/** 최종 결과에서만 남길 로그(다시 거르면 처음 것은 버린다) */
+		final List<Runnable> deferredLogs = new ArrayList<>();
 		final ReviewQualityStats quality = new ReviewQualityStats();
 		final Lane helpful = new Lane();
 		final Lane recent = new Lane();
@@ -370,6 +425,11 @@ public class GameCollectService {
 		boolean helpfulFetched;
 		int helpfulReceived;
 		boolean pageCapped;
+
+		ReviewFetch(boolean skipPlaytime, Map<String, String> pages) {
+			this.skipPlaytime = skipPlaytime;
+			this.pages = pages;
+		}
 
 		/** 로그용: "koreana:가진리뷰,english:안받음" */
 		String recentStops() {

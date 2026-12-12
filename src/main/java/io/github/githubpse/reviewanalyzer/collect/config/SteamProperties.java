@@ -147,10 +147,14 @@ public record SteamProperties(
 	/**
 	 * 저장하지 않을 리뷰 기준. 길이는 BBCode 태그와 안 보이는 문자를 지우고 앞뒤 공백만 자른 뒤 센다.
 	 *
-	 * @param minLength          언어별 최소 길이(문자 수). 이보다 짧으면 저장하지 않는다
-	 * @param minPlaytimeMinutes 작성 시점 최소 플레이 시간(분). 이보다 짧거나 값이 없으면 저장하지 않는다
+	 * @param minLength            언어별 최소 길이(문자 수). 이보다 짧으면 저장하지 않는다
+	 * @param minPlaytimeMinutes   작성 시점 최소 플레이 시간(분). 이보다 짧거나 값이 없으면 저장하지 않는다
+	 * @param noPlaytimeSkipRatio  게임에서 작성 시점 플레이 시간이 없는 리뷰가 이 비율 이상이면 그 게임만 플레이 시간 검사를 생략한다
+	 *                             (통합 런처로 실행돼 Steam 이 플레이 시간을 기록하지 않는 게임)
+	 * @param noPlaytimeMinSample  위 비율을 볼 최소 리뷰 수. 그날 받은 리뷰가 이보다 적으면 이미 저장된 리뷰로 본다
 	 */
-	public record Quality(Map<String, Integer> minLength, int minPlaytimeMinutes) {
+	public record Quality(Map<String, Integer> minLength, int minPlaytimeMinutes, double noPlaytimeSkipRatio,
+			int noPlaytimeMinSample) {
 
 		public Quality {
 			minLength = minLength == null ? Map.of() : Map.copyOf(minLength);
@@ -163,6 +167,14 @@ public record SteamProperties(
 			if (minPlaytimeMinutes < 0) {
 				throw new IllegalArgumentException(
 						"steam.collect.review.quality.min-playtime-minutes 는 0 이상이어야 합니다: " + minPlaytimeMinutes);
+			}
+			if (!(noPlaytimeSkipRatio > 0 && noPlaytimeSkipRatio <= 1)) {
+				throw new IllegalArgumentException(
+						"steam.collect.review.quality.no-playtime-skip-ratio 는 0 보다 크고 1 이하여야 합니다: " + noPlaytimeSkipRatio);
+			}
+			if (noPlaytimeMinSample < 1) {
+				throw new IllegalArgumentException(
+						"steam.collect.review.quality.no-playtime-min-sample 는 1 이상이어야 합니다: " + noPlaytimeMinSample);
 			}
 		}
 	}

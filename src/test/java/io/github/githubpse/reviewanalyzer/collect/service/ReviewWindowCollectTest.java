@@ -317,6 +317,35 @@ class ReviewWindowCollectTest {
 				anyInt());
 	}
 
+	@Test
+	void 플레이_시간이_거의_없는_게임은_그_게임만_플레이_시간_검사를_생략하고_같은_응답으로_다시_거른다(CapturedOutput output) {
+		// 통합 런처 게임처럼 60건 모두 playtime_at_review 가 없다. 그중 하나는 글자 수 미달
+		String[] reviews = new String[60];
+		for (int i = 0; i < 60; i++) {
+			reviews[i] = noPlaytime("w" + i, i == 0 ? "ㅋㅋ" : "보스 패턴 익히는 재미", 1000 - i);
+		}
+		givenHelpful("koreana", reviews);
+
+		collectJob.run();
+
+		// 생략 판정 뒤 같은 응답으로 다시 걸러 창문 5건을 채운다. Steam 에는 한 번만 요청한다
+		assertThat(window()).hasSize(5).doesNotContain("w0");
+		assertThat(all().values()).allMatch(r -> r.getPlaytimeAtReview() == null);
+		verify(steamClient, times(1)).fetchReviews(eq(APP), eq("koreana"), eq(ReviewSort.HELPFUL), any(), anyString(),
+				anyInt());
+		assertThat(output).contains("플레이검사생략=true 플레이시간없음=60/60(받은리뷰)")
+				.contains("플레이없음=0(0%)").contains("글자수=1(2%)");
+	}
+
+	@Test
+	void 보통_게임은_표본이_적으면_플레이_시간_검사를_그대로_한다(CapturedOutput output) {
+		givenDay1();
+
+		collectJob.run();
+
+		assertThat(output).contains("플레이검사생략=false 플레이시간없음=표본부족");
+	}
+
 	// ---- 준비 ----
 
 	/** 첫날 응답: 도움이 됨 순 h1·h2, 최신순 r3·r2·r1 */
@@ -342,6 +371,11 @@ class ReviewWindowCollectTest {
 	/** 작성 시각(epoch 초)을 정한 한국어 리뷰. 수정 시각은 작성 시각과 같다 */
 	private static String review(String id, long writtenAt) {
 		return item(id, "koreana", "보스 패턴 익히는 재미", writtenAt);
+	}
+
+	/** 작성 시점 플레이 시간이 없는 리뷰(author 에 playtime_at_review 없음) */
+	private static String noPlaytime(String id, String content, long writtenAt) {
+		return item(id, "koreana", content, writtenAt).replace("\"playtime_at_review\":600", "\"playtime_forever\":0");
 	}
 
 	private static String englishReview(String id, long writtenAt) {

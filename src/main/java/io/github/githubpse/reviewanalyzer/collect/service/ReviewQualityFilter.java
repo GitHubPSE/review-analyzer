@@ -13,7 +13,8 @@ import org.springframework.stereotype.Component;
  *
  * <p>검사 순서(처음 걸린 이유 하나만 돌려준다):
  * <ol>
- *   <li>작성 시점 플레이 시간이 없거나 최소 기준(분)보다 짧으면 뺀다.</li>
+ *   <li>작성 시점 플레이 시간이 없거나 최소 기준(분)보다 짧으면 뺀다. 단, 플레이 시간이 거의 모든 리뷰에 없는 게임
+ *       (통합 런처로 실행돼 Steam 이 기록하지 않음)은 수집하는 쪽이 판정해 이 검사만 건너뛴다.</li>
  *   <li>글자 수: BBCode 태그와 안 보이는 문자(한글 채움 문자, 폭 없는 공백 등)를 위치와 상관없이 지우고,
  *       앞뒤 공백만 자른 뒤 센다. 중간 띄어쓰기는 그대로 센다("안 녕 하 세 요" = 9자).
  *       언어는 Steam 언어 태그 기준이다.</li>
@@ -38,11 +39,18 @@ public class ReviewQualityFilter {
 
 	/** 품질 기준에 걸린 이유. 저장할 리뷰면 비어 있다 */
 	public Optional<ReviewRejectReason> check(ReviewItem review) {
+		return check(review, false);
+	}
+
+	/**
+	 * @param skipPlaytime true 면 플레이 시간 검사를 건너뛰고 글자 수·반복만 본다
+	 */
+	public Optional<ReviewRejectReason> check(ReviewItem review, boolean skipPlaytime) {
 		Integer playtime = review.playtimeAtReview();
-		if (playtime == null) {
+		if (!skipPlaytime && playtime == null) {
 			return Optional.of(ReviewRejectReason.NO_PLAYTIME);
 		}
-		if (playtime < quality.minPlaytimeMinutes()) {
+		if (!skipPlaytime && playtime < quality.minPlaytimeMinutes()) {
 			return Optional.of(ReviewRejectReason.SHORT_PLAYTIME);
 		}
 		String text = normalize(review.content());

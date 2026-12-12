@@ -113,6 +113,15 @@ class ReviewQualityFilterTest {
 	}
 
 	@Test
+	void 플레이_시간_검사를_생략하면_글자_수와_반복만_본다() {
+		assertThat(filter.check(review("koreana", GOOD_KO, null), true)).isEmpty();
+		assertThat(filter.check(review("koreana", GOOD_KO, 5), true)).isEmpty();
+		assertThat(filter.check(review("koreana", "ㅋㅋ", null), true)).contains(ReviewRejectReason.TOO_SHORT);
+		assertThat(filter.check(review("koreana", "ㅋㅋㅋㅋㅋㅋㅋㅋㅋㅋㅋㅋㅋㅋㅋㅋ가", null), true))
+				.contains(ReviewRejectReason.REPEATED);
+	}
+
+	@Test
 	void 추천_수는_보지_않는다() {
 		ReviewItem noVotes = new ReviewItem("r-1", "koreana", true, GOOD_KO, 600, 0, Instant.parse("2026-11-01T00:00:00Z"), null);
 
@@ -130,7 +139,7 @@ class ReviewQualityFilterTest {
 	}
 
 	private static ReviewQualityFilter filter() {
-		SteamProperties.Quality quality = new SteamProperties.Quality(Map.of("koreana", 15, "english", 30), 30);
+		SteamProperties.Quality quality = new SteamProperties.Quality(Map.of("koreana", 15, "english", 30), 30, 0.9, 50);
 		SteamProperties.Review review = new SteamProperties.Review(
 				List.of("koreana", "english"), 250, 250, 100, 10, 365, 7, true, false, 365, quality);
 		SteamProperties properties = new SteamProperties("https://store", "https://api", Duration.ofSeconds(5),
