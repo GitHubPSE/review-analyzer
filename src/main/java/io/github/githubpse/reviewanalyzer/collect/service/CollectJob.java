@@ -85,8 +85,8 @@ public class CollectJob {
 		Duration elapsed = Duration.ofNanos(System.nanoTime() - startedAt);
 		SteamClient.BlockStats blockStats = steamClient.blockStats();
 		log.info("[collect] 완료 순위 성공={}(무료 {}) 건너뜀(비게임·성인·순위밖무료·가격없음·한국상점없음)={} 실패={}"
-						+ " | 차단응답={}회 대기={}s 중단={} | 소요={}s",
-				top.succeeded, top.free, top.skipped, top.failed,
+						+ " | 리뷰 {} 페이지상한={}개 | 차단응답={}회 대기={}s 중단={} | 소요={}s",
+				top.succeeded, top.free, top.skipped, top.failed, top.quality.summary(), top.pageCapped,
 				blockStats.responses(), blockStats.waited().toSeconds(), blocked, elapsed.toSeconds());
 		if (top.noReviews > 0) {
 			log.warn("[collect] 도움순 리뷰 0건 게임={}개 (수집 완료로 기록하지 않고 다음 날 다시 시도)", top.noReviews);
@@ -165,12 +165,17 @@ public class CollectJob {
 		}
 		Game target = game;
 		boolean knownFree = Boolean.TRUE.equals(target.getFree());
-		CollectOutcome outcome = collectSafely(target, top, () -> gameCollectService.collect(target, freeAllowed));
-		if (outcome == null) {
+		GameCollectResult result = collectSafely(target, top, () -> gameCollectService.collect(target, freeAllowed));
+		if (result == null) {
 			return new Slot(target.getId(), !knownFree);   // 실패: 자리를 차지한다
 		}
+		CollectOutcome outcome = result.outcome();
 		if (outcome == CollectOutcome.COLLECTED_NO_REVIEWS || outcome == CollectOutcome.COLLECTED_FREE_NO_REVIEWS) {
 			top.noReviews++;
+		}
+		top.quality.add(result.quality());
+		if (result.pageCapped()) {
+			top.pageCapped++;
 		}
 		return switch (outcome) {
 			case COLLECTED, COLLECTED_NO_REVIEWS -> new Slot(target.getId(), true);
@@ -207,21 +212,22 @@ public class CollectJob {
 		}
 	}
 
-	private CollectOutcome collectSafely(Game game, Counter counter, CollectTask task) {
+	private GameCollectResult collectSafely(Game game, Counter counter, CollectTask task) {
 		try {
-			CollectOutcome outcome = task.run();
+			GameCollectResult result = task.run();
+			CollectOutcome outcome = result.outcome();
 			if (outcome == CollectOutcome.SKIPPED_NOT_GAME || outcome == CollectOutcome.SKIPPED_ADULT
 					|| outcome == CollectOutcome.SKIPPED_FREE || outcome == CollectOutcome.SKIPPED_NO_PRICE) {
 				counter.skipped++;
 			} else {
 				counter.succeeded++;
 			}
-			return outcome;
+			return result;
 		} catch (AppNotAvailableException e) {
 			// 한국 상점 미판매·삭제된 앱: 실패가 아니라 건너뜀. 순위를 기록하지 않는다
 			counter.skipped++;
 			log.info("[collect] 한국 상점에 없음, 건너뜀 appId={}", game.getSteamAppId());
-			return CollectOutcome.NOT_AVAILABLE;
+			return GameCollectResult.of(CollectOutcome.NOT_AVAILABLE);
 		} catch (SteamBlockedException e) {
 			counter.failed++;
 			throw e;
@@ -246,13 +252,15 @@ public class CollectJob {
 
 	@FunctionalInterface
 	private interface CollectTask {
-		CollectOutcome run();
+		GameCollectResult run();
 	}
 
 	private static final class Counter {
 		int succeeded;
 		int free;
 		int noReviews;
+		int pageCapped;
+		final ReviewQualityStats quality = new ReviewQualityStats();
 		int skipped;
 		int failed;
 	}

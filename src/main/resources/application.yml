@@ -65,17 +65,18 @@ steam:
     # 리뷰: 언어마다 "도움이 됨 순"만 받는다(최신순은 받지 않는다)
     review:
       languages: [english, koreana]
-      helpful-count: 50          # 언어별
+      helpful-count: 50          # 언어별 목표 수(품질 기준 통과 수). 넘는 통과분은 버린다
+      max-pages-per-language: 10 # 한 번 수집에서 언어마다 받을 최대 페이지(100건씩). 상한에 걸리면 모인 만큼 저장
       helpful-day-range: 365     # 도움이 됨 순 대상 기간(일). 1 이상, retention-days 이하
       helpful-interval-days: 7   # 도움이 됨 순 수집 주기(일). 처음 등록된 게임은 바로 수집
       retention-days: 365        # 작성일이 이보다 오래된 리뷰는 수집 뒤 지운다
-      # 저장하지 않을 리뷰. 길이는 BBCode·공백을 지우고 같은 글자 반복을 1자로 접은 뒤 센다
+      # 저장하지 않을 리뷰. 길이는 BBCode 태그와 안 보이는 문자를 지우고 앞뒤 공백만 자른 뒤 센다(중간 띄어쓰기는 셈)
+      # 셀 글자(완성형 한글·영문·숫자)가 없거나 같은 글자가 절반 이상이면 제외한다
       quality:
         min-length:
           koreana: 15
           english: 30
-        min-letter-ratio: 0.3    # 문자(한글·영문 등) 비율이 이보다 낮으면 제외(점자·기호 그림)
-        min-votes-up: 0          # 0 = 추천 수는 보지 않는다
+        min-playtime-minutes: 30 # 작성 시점 플레이 시간(분)이 이보다 짧거나 없으면 제외
 
 # 2단계 LLM 항목 분석. 시각은 Asia/Seoul 기준
 analysis:

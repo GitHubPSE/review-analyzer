@@ -2,27 +2,33 @@ package io.github.githubpse.reviewanalyzer.collect.service;
 
 import io.github.githubpse.reviewanalyzer.collect.config.SteamProperties;
 import io.github.githubpse.reviewanalyzer.collect.dto.ReviewItem;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.Optional;
 import java.util.regex.Pattern;
 import org.springframework.stereotype.Component;
 
 /**
- * 저장하지 않을 리뷰를 고른다. 분석·표시에 쓸 내용이 없는 리뷰를 수집 단계에서 뺀다.
+ * 저장하지 않을 리뷰를 고른다. 분석·표시에 쓸 내용이 없거나 거의 해 보지 않고 쓴 리뷰를 수집 단계에서 뺀다.
  *
- * <p>길이는 다음처럼 정리한 뒤 센다.
+ * <p>검사 순서(처음 걸린 이유 하나만 돌려준다):
  * <ol>
- *   <li>BBCode 태그([b], [url=...] 등)를 지운다.</li>
- *   <li>공백과 보이지 않는 채움 문자(한글 채움 문자 U+3164, 폭 없는 공백 등)를 지운다.</li>
- *   <li>같은 글자가 연달아 나오면 1자로 접는다. "gooooood" → "god", "좋다ㅏㅏㅏ" → "좋다ㅏ".</li>
+ *   <li>작성 시점 플레이 시간이 없거나 최소 기준(분)보다 짧으면 뺀다.</li>
+ *   <li>글자 수: BBCode 태그와 안 보이는 문자(한글 채움 문자, 폭 없는 공백 등)를 위치와 상관없이 지우고,
+ *       앞뒤 공백만 자른 뒤 센다. 중간 띄어쓰기는 그대로 센다("안 녕 하 세 요" = 9자).
+ *       언어는 Steam 언어 태그 기준이다.</li>
+ *   <li>반복: 완성형 한글·영문·숫자만 세서(공백·문장부호·이모지·낱자 자모 제외, 대소문자 구분)
+ *       셀 글자가 없거나 가장 많은 같은 글자가 절반 이상이면 뺀다.</li>
  * </ol>
- * 정리한 길이가 언어별 최소 길이보다 짧거나, 문자(한글·영문 등) 비율이 낮거나(점자·기호 그림),
- * "도움이 됨" 수가 기준보다 적으면 저장하지 않는다.
  */
 @Component
 public class ReviewQualityFilter {
 
 	private static final Pattern BBCODE_TAG = Pattern.compile("\\[/?[a-zA-Z0-9*]+(=[^\\]]*)?]");
-	/** 공백, 구분 문자, 서식 문자(폭 없는 공백 등), 한글 채움 문자 */
-	private static final Pattern INVISIBLE = Pattern.compile("[\\s\\p{Z}\\p{Cf}\\u3164\\u115F\\u1160\\uFFA0]+");
+	/** 안 보이는 문자: 서식 문자(폭 없는 공백 등), 한글 채움 문자, 빈 점자 */
+	private static final Pattern INVISIBLE = Pattern.compile("[\\p{Cf}\\u3164\\u115F\\u1160\\uFFA0\\u2800]+");
+	/** 앞뒤 공백(줄바꿈, 전각·줄바꿈 없는 공백 포함) */
+	private static final Pattern EDGE_SPACE = Pattern.compile("^[\\s\\p{Z}]+|[\\s\\p{Z}]+$");
 
 	private final SteamProperties.Quality quality;
 
@@ -30,39 +36,47 @@ public class ReviewQualityFilter {
 		this.quality = properties.collect().review().quality();
 	}
 
-	/** 저장할 만한 리뷰면 true */
-	public boolean accepts(ReviewItem review) {
-		if (review.votesUp() < quality.minVotesUp()) {
-			return false;
+	/** 품질 기준에 걸린 이유. 저장할 리뷰면 비어 있다 */
+	public Optional<ReviewRejectReason> check(ReviewItem review) {
+		Integer playtime = review.playtimeAtReview();
+		if (playtime == null) {
+			return Optional.of(ReviewRejectReason.NO_PLAYTIME);
 		}
-		String normalized = normalize(review.content());
-		int length = normalized.codePointCount(0, normalized.length());
-		if (length < quality.minLength().getOrDefault(review.language(), 0)) {
-			return false;
+		if (playtime < quality.minPlaytimeMinutes()) {
+			return Optional.of(ReviewRejectReason.SHORT_PLAYTIME);
 		}
-		if (length == 0) {
-			return true;   // 최소 길이 0 으로 설정한 경우
+		String text = normalize(review.content());
+		if (text.codePointCount(0, text.length()) < quality.minLength().getOrDefault(review.language(), 0)) {
+			return Optional.of(ReviewRejectReason.TOO_SHORT);
 		}
-		long letters = normalized.codePoints().filter(Character::isLetter).count();
-		return (double) letters / length >= quality.minLetterRatio();
+		if (isRepeated(text)) {
+			return Optional.of(ReviewRejectReason.REPEATED);
+		}
+		return Optional.empty();
 	}
 
-	/** BBCode·공백을 지우고 같은 글자 반복을 1자로 접는다. */
+	/** BBCode 태그와 안 보이는 문자를 지우고 앞뒤 공백을 자른다. 중간 공백과 반복 글자는 그대로 둔다 */
 	static String normalize(String content) {
 		if (content == null) {
 			return "";
 		}
 		String stripped = INVISIBLE.matcher(BBCODE_TAG.matcher(content).replaceAll("")).replaceAll("");
-		StringBuilder collapsed = new StringBuilder(stripped.length());
-		int previous = -1;
-		for (int i = 0; i < stripped.length(); ) {
-			int codePoint = stripped.codePointAt(i);
-			if (codePoint != previous) {
-				collapsed.appendCodePoint(codePoint);
-				previous = codePoint;
-			}
-			i += Character.charCount(codePoint);
-		}
-		return collapsed.toString();
+		return EDGE_SPACE.matcher(stripped).replaceAll("");
+	}
+
+	/** 셀 글자가 하나도 없거나, 가장 많이 나온 같은 글자가 셀 글자의 절반 이상이면 true */
+	static boolean isRepeated(String text) {
+		Map<Integer, Integer> counts = new HashMap<>();
+		text.codePoints().filter(ReviewQualityFilter::isCountedChar)
+				.forEach(cp -> counts.merge(cp, 1, Integer::sum));
+		int total = counts.values().stream().mapToInt(Integer::intValue).sum();
+		int max = counts.values().stream().mapToInt(Integer::intValue).max().orElse(0);
+		return total == 0 || max * 2 >= total;
+	}
+
+	/** 완성형 한글(가~힣), 영문(A~Z, a~z), 숫자(0~9)만 센다 */
+	private static boolean isCountedChar(int cp) {
+		return (cp >= 0xAC00 && cp <= 0xD7A3) || (cp >= 'A' && cp <= 'Z') || (cp >= 'a' && cp <= 'z')
+				|| (cp >= '0' && cp <= '9');
 	}
 }

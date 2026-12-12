@@ -74,6 +74,8 @@ public class SteamClient {
 	/**
 	 * 한 언어의 리뷰를 한 페이지 가져온다.
 	 * 언어는 languages[0], 정렬은 filter(숫자 enum), 구매 경로는 purchase_type 으로 지정한다. "도움이 됨 순"이면 day_range 를 붙인다.
+	 * 주제 외 활동 필터(리뷰 폭탄 기간 숨김)는 끈다. 켜 두면 그 기간의 리뷰가 통째로 빠져 0건이 되는 게임이 있다.
+	 * 리뷰 요약(fetchReviewSummary)은 상점 숫자와 맞추려고 기본값 그대로 둔다.
 	 */
 	public String fetchReviews(long appId, String language, ReviewSort sort, ReviewPurchaseType purchaseType,
 			String cursor, int pageSize) {
@@ -82,7 +84,8 @@ public class SteamClient {
 				.queryParam("appid", appId)
 				.queryParam("languages[0]", language)
 				.queryParam("filter", sort.filterValue())
-				.queryParam("purchase_type", purchaseType.value());
+				.queryParam("purchase_type", purchaseType.value())
+				.queryParam("filter_offtopic_activity", 0);
 		if (sort == ReviewSort.HELPFUL) {
 			builder.queryParam("day_range", properties.collect().review().helpfulDayRange());
 		}

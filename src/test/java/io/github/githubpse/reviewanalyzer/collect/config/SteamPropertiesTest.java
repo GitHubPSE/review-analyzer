@@ -12,7 +12,7 @@ import org.junit.jupiter.api.Test;
 class SteamPropertiesTest {
 
 	static final SteamProperties.Quality QUALITY = new SteamProperties.Quality(
-			Map.of("koreana", 15, "english", 30), 0.3, 0);
+			Map.of("koreana", 15, "english", 30), 30);
 
 	@Test
 	void 기본_설정은_통과한다() {
@@ -35,7 +35,7 @@ class SteamPropertiesTest {
 
 	@Test
 	void 수집_언어의_최소_길이가_없으면_실패한다() {
-		SteamProperties.Quality koreanOnly = new SteamProperties.Quality(Map.of("koreana", 15), 0.3, 0);
+		SteamProperties.Quality koreanOnly = new SteamProperties.Quality(Map.of("koreana", 15), 30);
 
 		assertThatThrownBy(() -> review(365, 365, koreanOnly))
 				.isInstanceOf(IllegalArgumentException.class)
@@ -43,10 +43,18 @@ class SteamPropertiesTest {
 	}
 
 	@Test
-	void 문자_비율이_0에서_1_사이가_아니면_실패한다() {
-		assertThatThrownBy(() -> new SteamProperties.Quality(Map.of(), 1.5, 0))
+	void 최소_플레이_시간이_음수면_실패한다() {
+		assertThatCode(() -> new SteamProperties.Quality(Map.of(), 0)).doesNotThrowAnyException();
+		assertThatThrownBy(() -> new SteamProperties.Quality(Map.of(), -1))
 				.isInstanceOf(IllegalArgumentException.class)
-				.hasMessageContaining("min-letter-ratio");
+				.hasMessageContaining("min-playtime-minutes");
+	}
+
+	@Test
+	void 언어별_페이지_상한은_1_이상이어야_한다() {
+		assertThatThrownBy(() -> new SteamProperties.Review(List.of("english", "koreana"), 50, 0, 365, 7, 365, QUALITY))
+				.isInstanceOf(IllegalArgumentException.class)
+				.hasMessageContaining("max-pages-per-language");
 	}
 
 	@Test
@@ -65,6 +73,6 @@ class SteamPropertiesTest {
 	}
 
 	private static SteamProperties.Review review(int helpfulDayRange, int retentionDays, SteamProperties.Quality quality) {
-		return new SteamProperties.Review(List.of("english", "koreana"), 50, helpfulDayRange, 7, retentionDays, quality);
+		return new SteamProperties.Review(List.of("english", "koreana"), 50, 10, helpfulDayRange, 7, retentionDays, quality);
 	}
 }
