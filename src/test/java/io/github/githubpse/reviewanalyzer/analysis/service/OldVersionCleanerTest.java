@@ -76,6 +76,8 @@ class OldVersionCleanerTest {
 			String id = "cleaner-" + i;
 			reviews.add(reviewRepository.save(Review.of(game, id, "koreana", true, id, 60, 0, AT, null, AT)));
 		}
+		reviewRepository.flush();
+		jdbcTemplate.update("update review set in_window = true");   // 미분석 수는 창문 안 리뷰 기준
 		// 예전 버전: 모든 리뷰에 v3 분석 + 항목
 		reviews.forEach(review -> analysisRepository.save(
 				ReviewAnalysis.success(review, "m", "aspect-v3", Map.of("story", "mixed"), AT)));

@@ -11,6 +11,8 @@ import io.github.githubpse.reviewanalyzer.collect.dto.ReviewPage;
 import io.github.githubpse.reviewanalyzer.collect.dto.ReviewSummary;
 import io.github.githubpse.reviewanalyzer.collect.parser.AppDetailsParser;
 import io.github.githubpse.reviewanalyzer.collect.parser.ReviewPageParser;
+import io.github.githubpse.reviewanalyzer.review.dto.RecentReviewKey;
+import io.github.githubpse.reviewanalyzer.review.dto.WindowCandidate;
 import io.github.githubpse.reviewanalyzer.review.repository.ReviewRepository;
 import java.time.Clock;
 import java.time.Instant;
@@ -18,6 +20,7 @@ import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -114,6 +117,7 @@ public class GameCollectService {
 		if (firstDay) {
 			fetchHelpful(appId, game.getId(), purchaseType, fetch);
 			fetchRecent(appId, game.getId(), purchaseType, true, fetch);
+			trimHelpfulToWindow(game.getId(), fetch);
 		} else {
 			fetchRecent(appId, game.getId(), purchaseType, false, fetch);
 			if (helpfulDue) {
@@ -124,7 +128,7 @@ public class GameCollectService {
 		boolean noReviews = helpfulDue && fetch.helpfulReceived == 0;
 		ReviewSummary summary = reviewPageParser.parseSummary(steamClient.fetchReviewSummary(appId, purchaseType));
 		CollectDataWriter.SavedReviews saved = writer.saveReviews(game.getId(), summary,
-				new ReviewBatch(helpfulDue, fetch.helpfulReceived, fetch.helpfulPassed, fetch.recentPassed, fetch.rejected),
+				new ReviewBatch(helpfulDue, fetch.helpfulReceived, fetch.helpful.passed, fetch.recent.passed, fetch.rejected),
 				now);
 
 		log.info("[collect] 성공 appId={} name={} 무료={} 가격저장={} 도움이됨수집={} 신규리뷰={}건 재분석={}건 창문={}건 {}"
@@ -137,7 +141,7 @@ public class GameCollectService {
 			CollectOutcome outcome = free ? CollectOutcome.COLLECTED_FREE_NO_REVIEWS : CollectOutcome.COLLECTED_NO_REVIEWS;
 			return new GameCollectResult(outcome, fetch.quality, fetch.pageCapped);
 		}
-		if (helpfulDue && fetch.helpfulPassed.isEmpty()) {
+		if (helpfulDue && fetch.helpful.passed.isEmpty()) {
 			log.info("[collect] 도움순 리뷰 모두 품질 제외 appId={} name={} 받음={}건 (다시 받아도 같아 수집 완료로 기록)",
 					appId, details.name(), fetch.helpfulReceived);
 		}
@@ -169,18 +173,53 @@ public class GameCollectService {
 	private void fetchHelpful(long appId, Long gameId, ReviewPurchaseType purchaseType, ReviewFetch fetch) {
 		long recentCount = reviewConfig.languages().stream()
 				.mapToLong(language -> reviewRepository.countRecentFetched(gameId, language)).sum()
-				+ fetch.recentPassed.size();
+				+ fetch.recent.passed.size();
 		int target = reviewConfig.windowSize() - (int) Math.min(recentCount, reviewConfig.recentSlot());
 		fetch.helpfulFetched = true;
+		int counted = 0;
 		for (String language : reviewConfig.languages()) {
-			int need = target - fetch.helpfulPassed.size();
+			int need = target - counted;
 			if (need <= 0) {
 				break;
 			}
 			PageResult result = fetchPages(appId, language, ReviewSort.HELPFUL, purchaseType, need, null, fetch,
-					fetch.helpfulPassed, fetch.helpfulSeen);
+					fetch.helpful, fetch.recent);
 			fetch.helpfulReceived += result.received();
+			counted += result.passed();
 		}
+	}
+
+	/**
+	 * 첫날은 최신순이 모자랄 때를 대비해 도움이 됨 순을 창문 크기까지 받는다. 최신순을 받은 뒤 창문을 미리 계산해 보고,
+	 * 창문에 들어가지 못하는 도움이 됨 순 뒷순위는 저장하지 않고 버린다(목표를 넘은 통과분은 버린다는 원칙).
+	 * 미리 계산에는 이번에 받은 두 정렬과 DB 에 이미 있는 최신순 리뷰(돌아온 게임)를 쓰고, 이번에 품질 기준에 걸린 리뷰는 뺀다.
+	 */
+	private void trimHelpfulToWindow(Long gameId, ReviewFetch fetch) {
+		Set<String> rejectedIds = new HashSet<>();
+		fetch.rejected.forEach(item -> rejectedIds.add(item.steamReviewId()));
+		Map<String, Long> keys = new HashMap<>();
+		Map<String, WindowCandidate> candidates = new LinkedHashMap<>();
+		for (RecentReviewKey stored : reviewRepository.findRecentFetchedKeys(gameId)) {
+			if (!rejectedIds.contains(stored.steamReviewId())) {
+				long key = keys.computeIfAbsent(stored.steamReviewId(), id -> (long) keys.size());
+				candidates.put(stored.steamReviewId(),
+						new WindowCandidate(key, stored.language(), null, true, stored.writtenAt()));
+			}
+		}
+		for (ReviewItem item : fetch.recent.passed) {
+			long key = keys.computeIfAbsent(item.steamReviewId(), id -> (long) keys.size());
+			candidates.put(item.steamReviewId(), new WindowCandidate(key, item.language(), null, true, item.writtenAt()));
+		}
+		Map<String, Integer> rankByLanguage = new HashMap<>();
+		for (ReviewItem item : fetch.helpful.passed) {
+			long key = keys.computeIfAbsent(item.steamReviewId(), id -> (long) keys.size());
+			int rank = rankByLanguage.merge(item.language(), 1, Integer::sum);
+			boolean recent = candidates.containsKey(item.steamReviewId());
+			candidates.put(item.steamReviewId(), new WindowCandidate(key, item.language(), rank, recent, item.writtenAt()));
+		}
+		Set<Long> window = ReviewWindowCalculator.select(List.copyOf(candidates.values()), reviewConfig.languages(),
+				reviewConfig.helpfulSlot(), reviewConfig.recentSlot());
+		fetch.helpful.passed.removeIf(item -> !window.contains(keys.get(item.steamReviewId())));
 	}
 
 	/**
@@ -190,7 +229,7 @@ public class GameCollectService {
 	 */
 	private void fetchRecent(long appId, Long gameId, ReviewPurchaseType purchaseType, boolean firstDay,
 			ReviewFetch fetch) {
-		long helpfulCount = fetch.helpfulFetched ? fetch.helpfulPassed.size() : reviewRepository.countHelpfulRanked(gameId);
+		long helpfulCount = fetch.helpfulFetched ? fetch.helpful.passed.size() : reviewRepository.countHelpfulRanked(gameId);
 		int slot = reviewConfig.windowSize() - (int) Math.min(helpfulCount, reviewConfig.helpfulSlot());
 		int capLeft = firstDay ? Integer.MAX_VALUE : reviewConfig.recentDailyCap();
 		long earlierLanguages = 0;
@@ -204,7 +243,7 @@ public class GameCollectService {
 			int limit = (int) Math.min(capLeft, need);
 			Instant stopBefore = reviewRepository.findNewestRecentWrittenAt(gameId, language);
 			PageResult result = fetchPages(appId, language, ReviewSort.RECENT, purchaseType, limit, stopBefore, fetch,
-					fetch.recentPassed, fetch.recentSeen);
+					fetch.recent, fetch.helpful);
 			RecentStop stop = result.stop() == PageStop.LIMIT
 					? (limit < need ? RecentStop.DAILY_CAP : RecentStop.SLOT_FULL)
 					: RecentStop.of(result.stop());
@@ -219,7 +258,9 @@ public class GameCollectService {
 	}
 
 	/**
-	 * 한 정렬·언어의 리뷰를 페이지(100건)씩 받아 품질 기준으로 거르고, 통과한 리뷰를 passedOut 에 limit 건까지 더한다.
+	 * 한 정렬·언어의 리뷰를 페이지(100건)씩 받아 품질 기준으로 거르고, 통과한 리뷰를 lane 에 limit 건까지 더한다.
+	 * 다른 정렬(other)에서 이미 통과한 리뷰는 두 칸에 겹쳐 창문에서 한 번만 세므로, lane 에 더하되 limit 에는 세지 않는다
+	 * (겹친 만큼 다른 리뷰를 더 받아 빈자리를 채운다).
 	 * 받은 리뷰는 모두 품질 통계에 세고, 걸린 리뷰는 fetch.rejected 에 모은다.
 	 * 페이지를 넘기는 사이 순서가 바뀌어 같은 리뷰가 다시 오면 처음 것만 센다(seen).
 	 * 기준 시각과 같은 초의 리뷰(대개 이미 가진 리뷰)도 통과 수에 들어가 하루 상한을 한두 건 깎을 수 있다.
@@ -228,7 +269,7 @@ public class GameCollectService {
 	 * @param stopBefore 이 시각보다 오래된(작성 시각 &lt; stopBefore) 리뷰를 만나면 멈춘다. null 이면 보지 않는다
 	 */
 	private PageResult fetchPages(long appId, String language, ReviewSort sort, ReviewPurchaseType purchaseType,
-			int limit, Instant stopBefore, ReviewFetch fetch, List<ReviewItem> passedOut, Set<String> seen) {
+			int limit, Instant stopBefore, ReviewFetch fetch, Lane lane, Lane other) {
 		int maxPages = reviewConfig.maxPagesPerLanguage();
 		int passed = 0;
 		int received = 0;
@@ -247,7 +288,7 @@ public class GameCollectService {
 				if (stopBefore != null && review.writtenAt().isBefore(stopBefore)) {
 					return new PageResult(overflow > 0 ? PageStop.LIMIT : PageStop.REACHED_KNOWN, passed, received);
 				}
-				if (!seen.add(review.steamReviewId())) {
+				if (!lane.seen.add(review.steamReviewId())) {
 					continue;
 				}
 				received++;
@@ -255,8 +296,10 @@ public class GameCollectService {
 				fetch.quality.count(reason);
 				if (reason.isPresent()) {
 					fetch.rejected.add(review);
+				} else if (other.passedIds.contains(review.steamReviewId())) {
+					lane.add(review);
 				} else if (passed < limit) {
-					passedOut.add(review);
+					lane.add(review);
 					passed++;
 				} else if (stopBefore == null || !review.writtenAt().equals(stopBefore)) {
 					// 기준 시각과 같은 초의 리뷰는 대개 이미 가진 리뷰라 넘친 수로 세지 않는다
@@ -305,14 +348,24 @@ public class GameCollectService {
 		}
 	}
 
+	/** 한 정렬에서 이번에 통과한 리뷰(순서대로)와 본 리뷰 id */
+	private static final class Lane {
+		final List<ReviewItem> passed = new ArrayList<>();
+		final Set<String> passedIds = new HashSet<>();
+		final Set<String> seen = new HashSet<>();
+
+		void add(ReviewItem review) {
+			passed.add(review);
+			passedIds.add(review.steamReviewId());
+		}
+	}
+
 	/** 게임 하나에서 이번에 받은 리뷰와 통계 */
 	private static final class ReviewFetch {
 		final ReviewQualityStats quality = new ReviewQualityStats();
-		final List<ReviewItem> helpfulPassed = new ArrayList<>();
-		final List<ReviewItem> recentPassed = new ArrayList<>();
+		final Lane helpful = new Lane();
+		final Lane recent = new Lane();
 		final List<ReviewItem> rejected = new ArrayList<>();
-		final Set<String> helpfulSeen = new HashSet<>();
-		final Set<String> recentSeen = new HashSet<>();
 		final Map<String, RecentStop> recentStops = new LinkedHashMap<>();
 		boolean helpfulFetched;
 		int helpfulReceived;
