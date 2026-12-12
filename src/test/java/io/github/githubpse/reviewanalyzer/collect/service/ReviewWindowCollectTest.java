@@ -206,6 +206,21 @@ class ReviewWindowCollectTest {
 	}
 
 	@Test
+	void 두_칸에_겹친_리뷰는_목표에_세지_않아_빈자리를_다른_리뷰로_채운다() {
+		// 리뷰가 적은 새 게임: 도움이 됨 순 3건 중 2건(r3, r2)이 최신순에도 나온다
+		givenHelpful("koreana", review("h1", 10), review("r3", 300), review("r2", 200));
+		givenRecent("koreana", "*", "*", review("r3", 300), review("r2", 200), review("r1", 100), review("r0", 50),
+				review("rm", 40));
+
+		collectJob.run();
+
+		// 겹친 r3·r2 를 최신순 목표(3)에 세면 창문이 4건(h1 r3 r2 r1)에서 멈춘다. 세지 않으니 r0 까지 채워 5건이 된다
+		assertThat(window()).containsExactlyInAnyOrder("h1", "r3", "r2", "r1", "r0");
+		// 최신순 목표는 도움순 수(3)로 잡아 겹침만큼 1건(rm)을 더 받는다. 창문 밖으로 저장되고 분석하지 않는다
+		assertThat(all()).containsOnlyKeys("h1", "r3", "r2", "r1", "r0", "rm");
+	}
+
+	@Test
 	void 도움이_됨_순이_모자라면_남는_자리를_최신순으로_채운다() {
 		givenHelpful("koreana", review("h1", 10));
 		givenRecent("koreana", "*", "*", review("r4", 400), review("r3", 300), review("r2", 200), review("r1", 100),

@@ -1,5 +1,6 @@
 package io.github.githubpse.reviewanalyzer.review.repository;
 
+import io.github.githubpse.reviewanalyzer.review.dto.RecentReviewKey;
 import io.github.githubpse.reviewanalyzer.review.dto.WindowCandidate;
 import io.github.githubpse.reviewanalyzer.review.entity.Review;
 import java.time.Instant;
@@ -83,6 +84,13 @@ public interface ReviewRepository extends JpaRepository<Review, Long> {
 	@Modifying(flushAutomatically = true)
 	@Query(value = "UPDATE review SET in_window = FALSE WHERE game_id IN (:gameIds) AND in_window", nativeQuery = true)
 	int clearWindow(@Param("gameIds") Collection<Long> gameIds);
+
+	/** 게임에서 최신순으로 받은 리뷰(첫날 창문을 미리 계산할 때 이번에 받은 리뷰와 합친다) */
+	@Query("""
+			select new io.github.githubpse.reviewanalyzer.review.dto.RecentReviewKey(r.steamReviewId, r.language, r.writtenAt)
+			from Review r where r.game.id = :gameId and r.recentFetched = true
+			""")
+	List<RecentReviewKey> findRecentFetchedKeys(@Param("gameId") Long gameId);
 
 	/** 언어별 최신순 기준 시각: 최신순으로 받은 리뷰 중 가장 최근 작성 시각. 없으면 null */
 	@Query("select max(r.writtenAt) from Review r where r.game.id = :gameId and r.language = :language and r.recentFetched = true")
