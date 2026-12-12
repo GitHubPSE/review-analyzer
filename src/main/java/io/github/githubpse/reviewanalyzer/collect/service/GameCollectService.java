@@ -18,6 +18,7 @@ import java.time.ZoneId;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -25,9 +26,11 @@ import org.springframework.stereotype.Service;
 /**
  * 게임 1개 수집: Steam 호출 → 파싱 → 저장. 실패하면 예외를 그대로 던지고 CollectJob 이 격리한다.
  *
- * <p>리뷰는 언어마다 "도움이 됨 순"만 주기마다(처음 등록 시 즉시) 받고, 품질 기준에 못 미치는 리뷰는 저장하지 않는다.
+ * <p>리뷰는 언어마다 "도움이 됨 순"만 주기마다(처음 등록 시 즉시) 받는다. 페이지(100건)를 받을 때마다 품질 기준으로 거르고,
+ * 통과한 리뷰가 목표 수(helpful-count)에 닿거나 Steam 이 더 없다고 하거나 페이지 상한에 닿을 때까지 다음 페이지를 받는다.
  * 리뷰 요약은 전체 언어 기준으로 매일 별도 요청한다. 리뷰와 요약 모두 무료 게임은 전체, 유료 게임은 Steam 구매 기준이다.
- * 도움이 됨 순 차례인데 Steam 이 리뷰를 0건 돌려주면 수집 완료로 기록하지 않고 다음 날 다시 시도한다.
+ * 다시 받아서 달라질 수 있을 때만 다음 날 다시 시도한다: Steam 이 리뷰를 0건 돌려주면 수집 완료로 기록하지 않고,
+ * 받았지만 모두 걸러졌거나 페이지 상한에 걸린 경우는 완료로 기록한다.
  */
 @Slf4j
 @Service
@@ -36,7 +39,8 @@ public class GameCollectService {
 	/** collected_date, 도움이 됨 순 주기 판단 기준 시간대 */
 	static final ZoneId COLLECT_ZONE = ZoneId.of("Asia/Seoul");
 	private static final String FIRST_CURSOR = "*";
-	private static final int MAX_PAGE_SIZE = 100;
+	/** 리뷰 페이지 크기. Steam 이 한 번에 주는 최대 수로 항상 요청한다 */
+	private static final int PAGE_SIZE = 100;
 
 	private final SteamClient steamClient;
 	private final AppDetailsParser appDetailsParser;
@@ -65,7 +69,7 @@ public class GameCollectService {
 	 *
 	 * @param freeAllowed 무료 게임도 리뷰까지 받을지(게임 번호 free-max-rank 위 안). false 면 무료 게임은 정보만 저장한다
 	 */
-	public CollectOutcome collect(Game game, boolean freeAllowed) {
+	public GameCollectResult collect(Game game, boolean freeAllowed) {
 		long appId = game.getSteamAppId();
 		Instant now = clock.instant();
 		LocalDate today = LocalDate.ofInstant(now, COLLECT_ZONE);
@@ -75,47 +79,53 @@ public class GameCollectService {
 		if (details.hasAnyContentDescriptor(excludedContentDescriptors)) {
 			log.info("[collect] 제외 콘텐츠 분류 게임 제외 appId={} 분류={} (정보·가격·리뷰 저장 안 함)",
 					appId, details.contentDescriptorIds());
-			return CollectOutcome.SKIPPED_ADULT;
+			return GameCollectResult.of(CollectOutcome.SKIPPED_ADULT);
 		}
 		boolean priceSaved = writer.saveDetails(game.getId(), details, today);
 		if (!details.isGame()) {
 			log.warn("[collect] 비게임 앱 제외 appId={} name={} type={} (다음 실행부터 수집하지 않음)",
 					appId, details.name(), details.type());
-			return CollectOutcome.SKIPPED_NOT_GAME;
+			return GameCollectResult.of(CollectOutcome.SKIPPED_NOT_GAME);
 		}
 		boolean free = Boolean.TRUE.equals(details.free());
 		if (free && !freeAllowed) {
 			log.info("[collect] 순위 밖 무료 게임 제외 appId={} name={}", appId, details.name());
-			return CollectOutcome.SKIPPED_FREE;
+			return GameCollectResult.of(CollectOutcome.SKIPPED_FREE);
 		}
 		if (!free && details.price() == null) {
 			log.info("[collect] 한국 가격 없음 제외 appId={} name={} 출시예정={} (출시 전·묶음 판매·판매 중단 등)",
 					appId, details.name(), details.comingSoon());
-			return CollectOutcome.SKIPPED_NO_PRICE;
+			return GameCollectResult.of(CollectOutcome.SKIPPED_NO_PRICE);
 		}
 
 		ReviewPurchaseType purchaseType = ReviewPurchaseType.of(free);
 		boolean helpfulDue = isHelpfulDue(game, today);
-		List<ReviewItem> fetched = new ArrayList<>();
+		ReviewQualityStats quality = new ReviewQualityStats();
+		List<ReviewItem> accepted = new ArrayList<>();
+		boolean pageCapped = false;
 		if (helpfulDue) {
 			for (String language : reviewConfig.languages()) {
-				fetched.addAll(fetchHelpfulReviews(appId, language, purchaseType, reviewConfig.helpfulCount()));
+				pageCapped |= fetchHelpfulReviews(appId, language, purchaseType, quality, accepted);
 			}
 		}
-		// Steam 이 0건을 돌려줬으면 완료로 기록하지 않는다(품질 기준으로만 0건이면 다시 받아도 같으니 완료로 기록한다)
-		boolean noReviews = helpfulDue && fetched.isEmpty();
-		List<ReviewItem> accepted = fetched.stream().filter(qualityFilter::accepts).toList();
+		// Steam 이 0건을 돌려줬을 때만 다음 날 다시 시도한다(받았는데 모두 걸러졌으면 다시 받아도 같다)
+		boolean noReviews = helpfulDue && quality.fetched() == 0;
 		ReviewSummary summary = reviewPageParser.parseSummary(steamClient.fetchReviewSummary(appId, purchaseType));
 		int reviewsSaved = writer.saveReviews(game.getId(), summary, accepted, now, helpfulDue && !noReviews);
 
-		log.info("[collect] 성공 appId={} name={} 무료={} 가격저장={} 도움이됨수집={} 신규리뷰={}건 품질제외={}건",
-				appId, details.name(), free, priceSaved, helpfulDue, reviewsSaved, fetched.size() - accepted.size());
+		log.info("[collect] 성공 appId={} name={} 무료={} 가격저장={} 도움이됨수집={} 신규리뷰={}건 {} 페이지상한={}",
+				appId, details.name(), free, priceSaved, helpfulDue, reviewsSaved, quality.summary(), pageCapped);
 		if (noReviews) {
 			log.warn("[collect] 도움순 리뷰 0건 appId={} name={} 구매기준={} (수집 완료로 기록하지 않고 다음 날 다시 시도)",
 					appId, details.name(), purchaseType);
-			return free ? CollectOutcome.COLLECTED_FREE_NO_REVIEWS : CollectOutcome.COLLECTED_NO_REVIEWS;
+			CollectOutcome outcome = free ? CollectOutcome.COLLECTED_FREE_NO_REVIEWS : CollectOutcome.COLLECTED_NO_REVIEWS;
+			return new GameCollectResult(outcome, quality, pageCapped);
 		}
-		return free ? CollectOutcome.COLLECTED_FREE : CollectOutcome.COLLECTED;
+		if (helpfulDue && accepted.isEmpty()) {
+			log.info("[collect] 도움순 리뷰 모두 품질 제외 appId={} name={} 받음={}건 (다시 받아도 같아 수집 완료로 기록)",
+					appId, details.name(), quality.fetched());
+		}
+		return new GameCollectResult(free ? CollectOutcome.COLLECTED_FREE : CollectOutcome.COLLECTED, quality, pageCapped);
 	}
 
 	/** 처음 등록된 게임(한 번도 수집 안 함)이거나 마지막 수집일로부터 주기(일)가 지났으면 true. 날짜는 KST 기준. */
@@ -128,27 +138,41 @@ public class GameCollectService {
 		return ChronoUnit.DAYS.between(lastDate, today) >= reviewConfig.helpfulIntervalDays();
 	}
 
-	/** 한 언어의 "도움이 됨 순" 리뷰를 limit 건까지 받는다. */
-	private List<ReviewItem> fetchHelpfulReviews(long appId, String language, ReviewPurchaseType purchaseType,
-			int limit) {
-		List<ReviewItem> items = new ArrayList<>();
+	/**
+	 * 한 언어의 "도움이 됨 순" 리뷰를 받아 품질 기준을 통과한 것만 accepted 에 목표 수까지 더한다.
+	 * 받은 리뷰는 모두 quality 에 센다(목표를 넘어 버린 통과분 포함).
+	 *
+	 * @return 페이지 상한 때문에 멈췄으면 true(Steam 이 더 없다고 해서 멈춘 경우는 false). Steam 은 끝을 다음 요청의 빈 목록으로만
+	 *         알려 주므로, 마지막 리뷰가 정확히 상한 페이지에서 끝나도 true 가 된다(로그 숫자만 다르고 저장·완료 기록은 같다)
+	 */
+	private boolean fetchHelpfulReviews(long appId, String language, ReviewPurchaseType purchaseType,
+			ReviewQualityStats quality, List<ReviewItem> accepted) {
+		int target = reviewConfig.helpfulCount();
+		int maxPages = reviewConfig.maxPagesPerLanguage();
+		int passed = 0;
 		String cursor = FIRST_CURSOR;
-		while (items.size() < limit) {
-			int pageSize = Math.min(limit - items.size(), MAX_PAGE_SIZE);
+		for (int pages = 0; passed < target; pages++) {
+			if (pages == maxPages) {
+				log.info("[collect] 페이지 상한 도달 appId={} 언어={} 페이지={} 통과={}/{}건 (Steam 에 더 있을 수 있음, 모인 만큼 저장)",
+						appId, language, maxPages, passed, target);
+				return true;
+			}
 			ReviewPage page = reviewPageParser.parse(
-					steamClient.fetchReviews(appId, language, ReviewSort.HELPFUL, purchaseType, cursor, pageSize));
-			List<ReviewItem> reviews = page.reviews();
-			items.addAll(reviews.subList(0, Math.min(reviews.size(), limit - items.size())));
-
-			if (reviews.isEmpty()) {
-				break;
+					steamClient.fetchReviews(appId, language, ReviewSort.HELPFUL, purchaseType, cursor, PAGE_SIZE));
+			for (ReviewItem review : page.reviews()) {
+				Optional<ReviewRejectReason> reason = qualityFilter.check(review);
+				quality.count(reason);
+				if (reason.isEmpty() && passed < target) {
+					accepted.add(review);
+					passed++;
+				}
 			}
 			String next = page.cursor();
-			if (next == null || next.equals(cursor)) {
+			if (page.reviews().isEmpty() || next == null || next.equals(cursor)) {
 				break;
 			}
 			cursor = next;
 		}
-		return items;
+		return false;
 	}
 }

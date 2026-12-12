@@ -33,8 +33,11 @@ import java.time.ZoneOffset;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.context.annotation.Import;
 import org.springframework.data.domain.Pageable;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -736,6 +739,109 @@ class CollectJobTest {
 		assertThat(eldenRing.getHelpfulReviewsSyncedAt()).isEqualTo(NOW);
 	}
 
+	// ---- 리뷰 페이지: 통과 수 기준, 페이지 상한, 품질 통계 ----
+
+	@Test
+	@ExtendWith(OutputCaptureExtension.class)
+	void 통과분이_목표에_못_미치면_다음_페이지를_100건씩_받고_넘은_통과분은_버린다(CapturedOutput output) {
+		givenStore(1245620L);
+		given(steamClient.fetchAppDetails(1245620L)).willReturn(read("appdetails_1245620.json"));
+		// 첫 페이지: 통과 1 + 플레이 10분 1 → 목표(2) 미달. 둘째 페이지: 통과 2 → 1건만 저장
+		givenReviewPage(1245620L, "koreana", "*", "c1",
+				reviewItemJson("ko-1", "보스 패턴 익히는 재미", 600), reviewItemJson("ko-2", "보스 패턴 익히는 재미", 10));
+		givenReviewPage(1245620L, "koreana", "c1", "c2",
+				reviewItemJson("ko-3", "탐험이 정말 즐거워요", 600), reviewItemJson("ko-4", "탐험이 정말 즐거워요", 600));
+
+		collectJob.run();
+
+		Game game = gameRepository.findBySteamAppId(1245620L).orElseThrow();
+		assertThat(reviewsOf(game)).extracting(Review::getSteamReviewId).containsExactlyInAnyOrder("ko-1", "ko-3");
+		assertThat(game.getHelpfulReviewsSyncedAt()).isEqualTo(NOW);
+		verify(steamClient).fetchReviews(1245620L, "koreana", ReviewSort.HELPFUL, ReviewPurchaseType.STEAM, "*", 100);
+		verify(steamClient).fetchReviews(1245620L, "koreana", ReviewSort.HELPFUL, ReviewPurchaseType.STEAM, "c1", 100);
+		verify(steamClient, never()).fetchReviews(eq(1245620L), eq("koreana"), any(), any(), eq("c2"), anyInt());
+		// 받은 수(분모)에는 버린 통과분도 들어간다: 받음 4, 제외 1
+		String stats = "받음=4 품질제외=1(25%) 플레이없음=0(0%) 플레이짧음=1(25%) 글자수=0(0%) 반복=0(0%)";
+		assertThat(output).contains("[collect] 성공 appId=1245620").contains(stats + " 페이지상한=false");
+		assertThat(output).contains("[collect] 완료").contains("리뷰 " + stats + " 페이지상한=0개");
+		assertThat(output).doesNotContain("페이지 상한 도달");
+	}
+
+	@Test
+	@ExtendWith(OutputCaptureExtension.class)
+	void 페이지_상한에_닿으면_멈추고_모인_만큼_저장하며_완료로_기록한다(CapturedOutput output) {
+		givenStore(1245620L);
+		given(steamClient.fetchAppDetails(1245620L)).willReturn(read("appdetails_1245620.json"));
+		// 첫 페이지만 통과 1건, 그 뒤로는 계속 플레이 10분 리뷰만 다음 커서와 함께 온다
+		given(steamClient.fetchReviews(eq(1245620L), eq("koreana"), eq(ReviewSort.HELPFUL), any(), anyString(), anyInt()))
+				.willAnswer(inv -> {
+					String cursor = inv.getArgument(4);
+					return cursor.equals("*")
+							? pageJson("koreana", "p1", reviewItemJson("ko-ok", "보스 패턴 익히는 재미", 600))
+							: pageJson("koreana", cursor + "x", reviewItemJson("ko-" + cursor, "보스 패턴 익히는 재미", 10));
+				});
+
+		collectJob.run();
+
+		Game game = gameRepository.findBySteamAppId(1245620L).orElseThrow();
+		verify(steamClient, times(10)).fetchReviews(eq(1245620L), eq("koreana"), any(), any(), anyString(), anyInt());
+		assertThat(reviewsOf(game)).extracting(Review::getSteamReviewId).containsExactly("ko-ok");
+		assertThat(game.getHelpfulReviewsSyncedAt()).isEqualTo(NOW);
+		assertThat(output).contains("[collect] 페이지 상한 도달 appId=1245620 언어=koreana 페이지=10 통과=1/2건");
+		assertThat(output).contains("페이지상한=1개");
+	}
+
+	@Test
+	void 페이지_상한에_닿고_통과가_0건이어도_완료로_기록한다() {
+		givenStore(1245620L);
+		given(steamClient.fetchAppDetails(1245620L)).willReturn(read("appdetails_1245620.json"));
+		given(steamClient.fetchReviews(eq(1245620L), eq("koreana"), eq(ReviewSort.HELPFUL), any(), anyString(), anyInt()))
+				.willAnswer(inv -> pageJson("koreana", inv.getArgument(4) + "x",
+						reviewItemJson("ko-" + inv.getArgument(4), "보스 패턴 익히는 재미", null)));
+
+		CollectJob.Result result = collectJob.run();
+
+		assertThat(result.noReviews()).isZero();
+		assertThat(gameRepository.findBySteamAppId(1245620L).orElseThrow().getHelpfulReviewsSyncedAt()).isEqualTo(NOW);
+		verify(steamClient, times(10)).fetchReviews(eq(1245620L), eq("koreana"), any(), any(), anyString(), anyInt());
+	}
+
+	@Test
+	@ExtendWith(OutputCaptureExtension.class)
+	void 받았지만_모두_품질_기준에_걸리면_완료로_기록하고_로그를_남긴다(CapturedOutput output) {
+		givenStore(1245620L);
+		given(steamClient.fetchAppDetails(1245620L)).willReturn(read("appdetails_1245620.json"));
+		givenReviewPage(1245620L, "koreana", "*", "*",
+				reviewItemJson("ko-1", "ㅋㅋ", 600), reviewItemJson("ko-2", "보스 패턴 익히는 재미", null));
+
+		CollectJob.Result result = collectJob.run();
+
+		Game game = gameRepository.findBySteamAppId(1245620L).orElseThrow();
+		assertThat(result.noReviews()).isZero();
+		assertThat(reviewsOf(game)).isEmpty();
+		assertThat(game.getHelpfulReviewsSyncedAt()).isEqualTo(NOW);
+		assertThat(output).contains("[collect] 도움순 리뷰 모두 품질 제외 appId=1245620")
+				.contains("받음=2 품질제외=2(100%) 플레이없음=1(50%) 플레이짧음=0(0%) 글자수=1(50%) 반복=0(0%)");
+		assertThat(output).doesNotContain("페이지 상한 도달");
+	}
+
+	@Test
+	@ExtendWith(OutputCaptureExtension.class)
+	void 리뷰를_받은_뒤_실패한_게임의_품질_통계는_완료_요약에_넣지_않는다(CapturedOutput output) {
+		given(steamClient.fetchAppDetails(1245620L)).willReturn(read("appdetails_1245620.json"));
+		givenReviewPage(1245620L, "koreana", "*", "*",
+				reviewItemJson("ko-1", "보스 패턴 익히는 재미", 600), reviewItemJson("ko-2", "ㅋㅋ", 600));
+		given(steamClient.fetchReviewSummary(eq(1245620L), any())).willThrow(new IllegalStateException("요약 실패"));
+		givenCs2();
+		givenReviewPage(730L, "koreana", "*", "*", reviewItemJson("cs-1", "총소리가 정말 좋아요", 600));
+
+		CollectJob.Result result = collectJob.run();
+
+		assertThat(result.failed()).isEqualTo(1);
+		assertThat(output).contains("[collect] 완료")
+				.contains("리뷰 받음=1 품질제외=0(0%) 플레이없음=0(0%) 플레이짧음=0(0%) 글자수=0(0%) 반복=0(0%) 페이지상한=0개");
+	}
+
 	// ---- 순위 번호: 게임만 센다 ----
 
 	@Test
@@ -888,6 +994,26 @@ class CollectJobTest {
 	private void givenReviews(long appId, String language, ReviewSort sort, String fixture) {
 		given(steamClient.fetchReviews(eq(appId), eq(language), eq(sort), any(), anyString(), anyInt()))
 				.willReturn(read(fixture));
+	}
+
+	/** 지정한 커서로 요청하면 리뷰 한 페이지와 다음 커서를 준다 */
+	private void givenReviewPage(long appId, String language, String cursor, String nextCursor, String... reviews) {
+		given(steamClient.fetchReviews(eq(appId), eq(language), eq(ReviewSort.HELPFUL), any(), eq(cursor), anyInt()))
+				.willReturn(pageJson(language, nextCursor, reviews));
+	}
+
+	/** 리뷰 한 건 JSON(언어는 pageJson 이 채운다). playtime 이 null 이면 playtime_at_review 를 넣지 않는다 */
+	private static String reviewItemJson(String id, String content, Integer playtime) {
+		String author = playtime == null ? "{}" : "{\"playtime_at_review\":" + playtime + "}";
+		return """
+				{"recommendationid":"%s","author":%s,"language":"%%LANG%%","review":"%s",
+				"timestamp_created":1794664878,"voted_up":true,"votes_up":1}""".formatted(id, author, content);
+	}
+
+	private static String pageJson(String language, String nextCursor, String... reviews) {
+		return """
+				{"response":{"query_summary":{"num_reviews":%d},"reviews":[%s],"cursor":"%s"}}"""
+				.formatted(reviews.length, String.join(",", reviews).replace("%LANG%", language), nextCursor);
 	}
 
 	/** id, 본문 순서로 받은 리뷰들로 GetAppReviews 첫 페이지 응답을 만든다 */

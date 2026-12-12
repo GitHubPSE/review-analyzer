@@ -88,15 +88,17 @@ public record SteamProperties(
 	 * 리뷰는 언어마다 "도움이 됨 순"만 받는다(최신순은 받지 않는다).
 	 *
 	 * @param languages           수집할 리뷰 언어 (Steam API 언어 코드)
-	 * @param helpfulCount        언어별 "도움이 됨 순" 상한
+	 * @param helpfulCount        언어별 "도움이 됨 순" 목표 수(품질 기준을 통과한 수). 넘는 통과분은 버린다
+	 * @param maxPagesPerLanguage 한 번 수집에서 언어마다 받을 최대 페이지 수(100건씩). 요청 폭주를 막는 안전장치
 	 * @param helpfulDayRange     "도움이 됨 순" 대상 기간(일). 1 이상, retentionDays 이하
 	 * @param helpfulIntervalDays "도움이 됨 순" 수집 주기(일). 처음 등록된 게임은 주기와 상관없이 수집한다
 	 * @param retentionDays       보관 기간(일). 작성일이 이보다 오래된 리뷰는 수집 뒤 정리 단계에서 지운다
-	 * @param quality             저장하지 않을 리뷰(너무 짧음, 반복 문자, 그림 문자) 기준
+	 * @param quality             저장하지 않을 리뷰(플레이 시간 짧음, 너무 짧음, 같은 글자 반복) 기준
 	 */
 	public record Review(
 			List<String> languages,
 			int helpfulCount,
+			int maxPagesPerLanguage,
 			int helpfulDayRange,
 			int helpfulIntervalDays,
 			int retentionDays,
@@ -106,6 +108,10 @@ public record SteamProperties(
 			languages = List.copyOf(languages);
 			if (helpfulCount < 1) {
 				throw new IllegalArgumentException("steam.collect.review.helpful-count 는 1 이상이어야 합니다: " + helpfulCount);
+			}
+			if (maxPagesPerLanguage < 1) {
+				throw new IllegalArgumentException(
+						"steam.collect.review.max-pages-per-language 는 1 이상이어야 합니다: " + maxPagesPerLanguage);
 			}
 			if (retentionDays < 1) {
 				throw new IllegalArgumentException("steam.collect.review.retention-days 는 1 이상이어야 합니다: " + retentionDays);
@@ -128,13 +134,12 @@ public record SteamProperties(
 	}
 
 	/**
-	 * 저장하지 않을 리뷰 기준. 길이는 BBCode·공백을 지우고 같은 글자 반복을 1자로 접은 뒤 센다.
+	 * 저장하지 않을 리뷰 기준. 길이는 BBCode 태그와 안 보이는 문자를 지우고 앞뒤 공백만 자른 뒤 센다.
 	 *
-	 * @param minLength      언어별 최소 길이(문자 수). 이보다 짧으면 저장하지 않는다
-	 * @param minLetterRatio 정리한 글자 중 문자(한글·영문 등)의 최소 비율(0~1). 점자·기호로 그린 그림 리뷰를 거른다
-	 * @param minVotesUp     최소 "도움이 됨" 수. 0 이면 보지 않는다
+	 * @param minLength          언어별 최소 길이(문자 수). 이보다 짧으면 저장하지 않는다
+	 * @param minPlaytimeMinutes 작성 시점 최소 플레이 시간(분). 이보다 짧거나 값이 없으면 저장하지 않는다
 	 */
-	public record Quality(Map<String, Integer> minLength, double minLetterRatio, int minVotesUp) {
+	public record Quality(Map<String, Integer> minLength, int minPlaytimeMinutes) {
 
 		public Quality {
 			minLength = minLength == null ? Map.of() : Map.copyOf(minLength);
@@ -144,13 +149,9 @@ public record SteamProperties(
 							"steam.collect.review.quality.min-length." + language + " 는 0 이상이어야 합니다: " + length);
 				}
 			});
-			if (minLetterRatio < 0 || minLetterRatio > 1) {
+			if (minPlaytimeMinutes < 0) {
 				throw new IllegalArgumentException(
-						"steam.collect.review.quality.min-letter-ratio 는 0~1 이어야 합니다: " + minLetterRatio);
-			}
-			if (minVotesUp < 0) {
-				throw new IllegalArgumentException(
-						"steam.collect.review.quality.min-votes-up 은 0 이상이어야 합니다: " + minVotesUp);
+						"steam.collect.review.quality.min-playtime-minutes 는 0 이상이어야 합니다: " + minPlaytimeMinutes);
 			}
 		}
 	}
