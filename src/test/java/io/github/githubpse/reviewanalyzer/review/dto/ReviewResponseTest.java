@@ -26,6 +26,6 @@ class ReviewResponseTest {
 
 	private Review review(String content, Integer playtimeMinutes) {
 		return Review.of(Game.register(1L), "r-1", "koreana", true, content, playtimeMinutes, 3,
-				Instant.parse("2026-11-14T00:00:00Z"), Instant.parse("2026-11-15T00:00:00Z"));
+				Instant.parse("2026-11-14T00:00:00Z"), null, Instant.parse("2026-11-15T00:00:00Z"));
 	}
 }

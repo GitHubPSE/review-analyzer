@@ -69,6 +69,9 @@ public class Game extends BaseTimeEntity {
 	/** "도움이 됨 순" 리뷰를 마지막으로 수집한 시각. null 이면 아직 수집한 적 없음. */
 	private Instant helpfulReviewsSyncedAt;
 
+	/** 도움이 됨 순 차례에 Steam 이 0건을 돌려준 시각. 값이 있으면 요일과 상관없이 다음 실행에 다시 받는다 */
+	private Instant helpfulReviewsEmptyAt;
+
 	/**
 	 * 현재 수집 대상에 든 게임의 Steam 상점 한국 "최고 인기" 순위를 게임만 센 번호(1부터 빈칸 없음). 대상 밖이면 null.
 	 * 유료 게임은 유료 TOP N 안, 무료 게임은 게임 번호 free-max-rank 위 안일 때만 값이 있다.
@@ -121,8 +124,15 @@ public class Game extends BaseTimeEntity {
 		this.lastSyncedAt = Objects.requireNonNull(syncedAt, "syncedAt must not be null");
 	}
 
+	/** 도움이 됨 순을 받았다(0건 재시도 표시를 지운다) */
 	public void markHelpfulReviewsSynced(Instant syncedAt) {
 		this.helpfulReviewsSyncedAt = Objects.requireNonNull(syncedAt, "syncedAt must not be null");
+		this.helpfulReviewsEmptyAt = null;
+	}
+
+	/** 도움이 됨 순 차례에 Steam 이 0건을 돌려줬다. 수집 시각은 그대로 두고 다음 날 요일과 상관없이 다시 받는다 */
+	public void markHelpfulReviewsEmpty(Instant at) {
+		this.helpfulReviewsEmptyAt = Objects.requireNonNull(at, "at must not be null");
 	}
 
 	/** 오늘 수집 대상 순위에 들었다. */

@@ -80,18 +80,55 @@ class ReviewRepositoryTest {
 	}
 
 	@Test
-	void 작성일이_기준보다_오래된_리뷰만_지운다() {
-		reviewRepository.save(review("old", "koreana", 1, Instant.parse("2025-11-13T23:59:59Z")));
-		reviewRepository.save(review("edge", "koreana", 1, Instant.parse("2025-11-14T00:00:00Z")));
-		reviewRepository.save(review("new", "english", 1, Instant.parse("2026-11-01T00:00:00Z")));
+	void 창문_밖이면서_수집일이_기준보다_오래된_리뷰만_지운다() {
+		Instant cutoff = Instant.parse("2025-11-14T00:00:00Z");
+		Review oldOut = reviewRepository.save(collected("old-out", cutoff.minusSeconds(1)));
+		Review oldIn = reviewRepository.save(collected("old-in", cutoff.minusSeconds(1)));
+		reviewRepository.save(collected("edge-out", cutoff));
+		reviewRepository.save(collected("new-out", Instant.parse("2026-11-01T00:00:00Z")));
 		reviewRepository.flush();
+		reviewRepository.updateWindow(game.getId(), new Long[] {oldIn.getId()});
 
-		int deleted = reviewRepository.deleteWrittenBefore(Instant.parse("2025-11-14T00:00:00Z"));
+		int deleted = reviewRepository.deleteOutOfWindowCollectedBefore(cutoff);
 		em.clear();
 
 		assertThat(deleted).isEqualTo(1);
+		assertThat(reviewRepository.findById(oldOut.getId())).isEmpty();
 		assertThat(reviewRepository.findAll()).extracting(Review::getSteamReviewId)
-				.containsExactlyInAnyOrder("edge", "new");
+				.containsExactlyInAnyOrder("old-in", "edge-out", "new-out");
+	}
+
+	@Test
+	void 창문을_바꾸면_ids_밖은_창문_밖이_되고_순위에서_빠지면_모두_밖이_된다() {
+		Review a = reviewRepository.save(review("a", "koreana", 1, Instant.parse("2026-11-01T00:00:00Z")));
+		Review b = reviewRepository.save(review("b", "koreana", 1, Instant.parse("2026-11-01T00:00:00Z")));
+		reviewRepository.flush();
+
+		reviewRepository.updateWindow(game.getId(), new Long[] {a.getId(), b.getId()});
+		reviewRepository.updateWindow(game.getId(), new Long[] {b.getId()});
+		assertThat(reviewRepository.findById(a.getId()).orElseThrow().isInWindow()).isFalse();
+		assertThat(reviewRepository.findById(b.getId()).orElseThrow().isInWindow()).isTrue();
+
+		reviewRepository.clearWindow(List.of(game.getId()));
+		em.clear();   // clearWindow 는 영속성 컨텍스트를 비우지 않는다
+		assertThat(reviewRepository.findById(b.getId()).orElseThrow().isInWindow()).isFalse();
+	}
+
+	@Test
+	void 최신순_기준_시각은_최신순으로_받은_리뷰만_언어별로_본다() {
+		Review helpful = review("helpful", "koreana", 1, Instant.parse("2026-11-10T00:00:00Z"));
+		Review recentKo = review("recent-ko", "koreana", 1, Instant.parse("2026-11-05T00:00:00Z"));
+		recentKo.markRecentFetched();
+		Review recentEn = review("recent-en", "english", 1, Instant.parse("2026-11-08T00:00:00Z"));
+		recentEn.markRecentFetched();
+		reviewRepository.saveAll(List.of(helpful, recentKo, recentEn));
+		reviewRepository.flush();
+
+		assertThat(reviewRepository.findNewestRecentWrittenAt(game.getId(), "koreana"))
+				.isEqualTo(Instant.parse("2026-11-05T00:00:00Z"));
+		assertThat(reviewRepository.findNewestRecentWrittenAt(game.getId(), "english"))
+				.isEqualTo(Instant.parse("2026-11-08T00:00:00Z"));
+		assertThat(reviewRepository.countRecentFetched(game.getId(), "koreana")).isEqualTo(1);
 	}
 
 	@Test
@@ -101,7 +138,7 @@ class ReviewRepositoryTest {
 		reviewRepository.save(review("ko-2", "koreana", 1, Instant.parse("2026-11-01T00:00:00Z")));
 		reviewRepository.save(review("en-1", "english", 1, Instant.parse("2026-11-01T00:00:00Z")));
 		reviewRepository.save(Review.of(other, "o-1", "koreana", true, "리뷰", 60, 1,
-				Instant.parse("2026-11-01T00:00:00Z"), Instant.parse("2026-11-14T00:00:00Z")));
+				Instant.parse("2026-11-01T00:00:00Z"), null, Instant.parse("2026-11-14T00:00:00Z")));
 		reviewRepository.flush();
 
 		assertThat(reviewRepository.findMaxCountPerGameAndLanguage()).isEqualTo(2);
@@ -109,11 +146,16 @@ class ReviewRepositoryTest {
 
 	private Review review(String steamReviewId, String language, int votesUp, Instant writtenAt) {
 		return Review.of(game, steamReviewId, language, true, "리뷰", 60, votesUp,
-				writtenAt, Instant.parse("2026-11-14T00:00:00Z"));
+				writtenAt, null, Instant.parse("2026-11-14T00:00:00Z"));
+	}
+
+	private Review collected(String steamReviewId, Instant collectedAt) {
+		return Review.of(game, steamReviewId, "koreana", true, "리뷰", 60, 1,
+				Instant.parse("2025-01-01T00:00:00Z"), null, collectedAt);
 	}
 
 	private Review review(String steamReviewId, Instant writtenAt) {
 		return Review.of(game, steamReviewId, "koreana", true, "재밌어요", 120, 3,
-				writtenAt, Instant.parse("2026-11-14T00:00:00Z"));
+				writtenAt, null, Instant.parse("2026-11-14T00:00:00Z"));
 	}
 }

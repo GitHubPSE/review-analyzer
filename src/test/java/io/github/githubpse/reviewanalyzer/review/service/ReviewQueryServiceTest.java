@@ -125,6 +125,6 @@ class ReviewQueryServiceTest {
 	/** 본문에 id 를 넣어 순서를 확인하기 쉽게 한다 */
 	private Review review(String id, String language, int votesUp) {
 		return Review.of(game, id, language, true, id, 60, votesUp,
-				Instant.parse("2026-11-01T00:00:00Z"), Instant.parse("2026-11-14T00:00:00Z"));
+				Instant.parse("2026-11-01T00:00:00Z"), null, Instant.parse("2026-11-14T00:00:00Z"));
 	}
 }

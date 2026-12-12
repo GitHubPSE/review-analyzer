@@ -9,6 +9,7 @@ import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -49,7 +50,7 @@ import org.springframework.web.client.ResourceAccessException;
  * 실제 Steam 호출 없이 샘플 JSON 으로 수집 → 저장 흐름을 검증한다.
  * 기본 상점 순위는 [1245620 엘든 링, 730 CS2], 유료 TOP 게임 수는 2개다. 순위 동작은 아래쪽 테스트에서 따로 확인한다.
  * 순위 페이지는 3줄씩, 무료 게임은 2위 안만, 순위는 6위까지만 보도록 작게 잡는다.
- * 상한을 작게(도움이 됨 2) 잡아 샘플 3건 중 일부가 잘리는지도 확인한다.
+ * 창문을 작게(도움이 됨 2 + 최신 2 = 4) 잡는다. 창문을 날짜별로 채우는 흐름은 ReviewWindowCollectTest 가 확인한다.
  * 리뷰 품질 기준은 짧은 샘플 문장이 통과하도록 낮춰 두고, 품질 기준 테스트에서는 걸러질 리뷰를 따로 준다.
  */
 @SpringBootTest(properties = {
@@ -60,7 +61,9 @@ import org.springframework.web.client.ResourceAccessException;
 		"steam.collect.page-size=3",
 		"steam.collect.excluded-app-ids=999777",   // application.yml 의 실제 제외 목록(431960)을 테스트 값으로 바꾼다
 		"steam.request-interval=0s",
-		"steam.collect.review.helpful-count=2",
+		"steam.collect.review.helpful-slot=2",
+		"steam.collect.review.recent-slot=2",
+		"steam.collect.review.helpful-weekday-split=false",
 		"steam.collect.review.quality.min-length.koreana=5",
 		"steam.collect.review.quality.min-length.english=10",
 		"steam.collect.review.helpful-interval-days=7"
@@ -113,7 +116,7 @@ class CollectJobTest {
 	}
 
 	@Test
-	void 영어와_한국어의_도움이_됨_순을_언어별_상한까지_저장한다() {
+	void 새_게임은_도움이_됨_순을_한국어부터_받고_창문이_모자라면_영어로_채운다() {
 		givenEldenRing();
 		givenCs2();
 
@@ -123,17 +126,17 @@ class CollectJobTest {
 		Game eldenRing = gameRepository.findBySteamAppId(1245620L).orElseThrow();
 		List<Review> reviews = reviewsOf(eldenRing);
 
-		// 한국어: 도움이 됨 샘플 3건 중 상한 2건
+		// 창문 4(도움 2 + 최신 2) 중 최신순이 0건이라 도움이 됨 순으로 4건까지: 한국어 3건 전부 + 영어 1건
 		assertThat(reviews).filteredOn(r -> r.getLanguage().equals("koreana"))
 				.extracting(Review::getSteamReviewId)
-				.containsExactlyInAnyOrder("900000003", "900000011");
-		// 영어: 도움이 됨 샘플 3건 중 상한 2건
+				.containsExactlyInAnyOrder("900000003", "900000011", "900000012");
 		assertThat(reviews).filteredOn(r -> r.getLanguage().equals("english"))
 				.extracting(Review::getSteamReviewId)
-				.containsExactlyInAnyOrder("800000011", "800000012");
-		// 요약 요청에 딸려 온 리뷰(700000001)는 저장하지 않는다. 최신순은 요청하지 않는다
-		assertThat(reviews).extracting(Review::getSteamReviewId).doesNotContain("700000001", "800000013", "900000012");
-		verify(steamClient, never()).fetchReviews(anyLong(), anyString(), eq(ReviewSort.RECENT), any(), anyString(), anyInt());
+				.containsExactly("800000011");
+		assertThat(reviews).allMatch(Review::isInWindow);
+		// 요약 요청에 딸려 온 리뷰(700000001)는 저장하지 않는다. 새 게임은 최신순도 같은 날 받는다
+		assertThat(reviews).extracting(Review::getSteamReviewId).doesNotContain("700000001", "800000012");
+		verify(steamClient).fetchReviews(eq(1245620L), eq("koreana"), eq(ReviewSort.RECENT), any(), anyString(), anyInt());
 
 		// 리뷰 요약은 전체 언어 기준
 		assertThat(eldenRing.getReviewScore()).isEqualTo(8);
@@ -157,7 +160,8 @@ class CollectJobTest {
 
 		assertThat(collectJob.run()).isEqualTo(new CollectJob.Result(2, 0, 0, false, 1));
 
-		verify(steamClient, never()).fetchReviews(eq(1245620L), anyString(), any(), any(), anyString(), anyInt());
+		verify(steamClient, never()).fetchReviews(eq(1245620L), anyString(), eq(ReviewSort.HELPFUL), any(), anyString(),
+				anyInt());
 		Game eldenRing = gameRepository.findBySteamAppId(1245620L).orElseThrow();
 		assertThat(reviewsOf(eldenRing)).isEmpty();
 		assertThat(eldenRing.getTotalReviews()).isEqualTo(835684);
@@ -173,8 +177,10 @@ class CollectJobTest {
 
 		collectJob.run();
 
+		// 샘플 응답은 다음 커서가 같은 응답을 다시 줘서 한국어는 2페이지까지 본다
+		verify(steamClient, atLeastOnce()).fetchReviews(eq(1245620L), eq("koreana"), eq(ReviewSort.HELPFUL), any(),
+				anyString(), anyInt());
 		verify(steamClient).fetchReviews(eq(1245620L), eq("english"), eq(ReviewSort.HELPFUL), any(), anyString(), anyInt());
-		verify(steamClient).fetchReviews(eq(1245620L), eq("koreana"), eq(ReviewSort.HELPFUL), any(), anyString(), anyInt());
 		assertThat(gameRepository.findBySteamAppId(1245620L).orElseThrow().getHelpfulReviewsSyncedAt()).isEqualTo(NOW);
 	}
 
@@ -572,6 +578,45 @@ class CollectJobTest {
 	}
 
 	@Test
+	void 같은_날_두_게임이_순위에서_빠지면_둘_다_순위가_비고_창문도_빈다() {
+		givenEldenRing();
+		givenCs2();
+		collectJob.run();
+		assertThat(reviewRepository.findAll()).anyMatch(Review::isInWindow);
+		gameRepository.saveAll(List.of(Game.register(111L), Game.register(222L)));
+		givenPaidGame(111L);
+		givenPaidGame(222L);
+		givenStore(111L, 222L);
+
+		collectJob.run();
+
+		assertThat(rankOf(1245620L)).isNull();
+		assertThat(rankOf(730L)).isNull();
+		assertThat(rankOf(111L)).isEqualTo(1);
+		assertThat(rankOf(222L)).isEqualTo(2);
+		assertThat(reviewRepository.findAll()).noneMatch(Review::isInWindow);
+	}
+
+	@Test
+	void 도움순_차례에_0건이면_예전_도움순_순위와_창문을_그대로_둔다() {
+		givenEldenRing();
+		givenCs2();
+		collectJob.run();
+		List<String> windowBefore = reviewRepository.findAll().stream().filter(Review::isInWindow)
+				.map(Review::getSteamReviewId).toList();
+		setHelpfulSyncedAt(NOW.minus(Duration.ofDays(7)));
+		givenReviews(1245620L, "koreana", ReviewSort.HELPFUL, "reviews_empty.json");
+		givenReviews(1245620L, "english", ReviewSort.HELPFUL, "reviews_empty.json");
+
+		collectJob.run();
+
+		assertThat(reviewRepository.findAll()).filteredOn(Review::isInWindow).extracting(Review::getSteamReviewId)
+				.containsExactlyInAnyOrderElementsOf(windowBefore);
+		assertThat(reviewRepository.findAll()).filteredOn(r -> r.getHelpfulRank() != null).hasSize(4);
+		assertThat(gameRepository.findBySteamAppId(1245620L).orElseThrow().getHelpfulReviewsEmptyAt()).isEqualTo(NOW);
+	}
+
+	@Test
 	void 순위_밖으로_밀려난_게임은_순위를_비우고_정보_가격_리뷰를_요청하지_않으며_돌아오면_그날_다시_받는다() {
 		givenEldenRing();
 		givenCs2();
@@ -744,24 +789,27 @@ class CollectJobTest {
 	@Test
 	@ExtendWith(OutputCaptureExtension.class)
 	void 통과분이_목표에_못_미치면_다음_페이지를_100건씩_받고_넘은_통과분은_버린다(CapturedOutput output) {
+		// 새 게임이라 도움이 됨 순 목표는 창문 크기 4
 		givenStore(1245620L);
 		given(steamClient.fetchAppDetails(1245620L)).willReturn(read("appdetails_1245620.json"));
-		// 첫 페이지: 통과 1 + 플레이 10분 1 → 목표(2) 미달. 둘째 페이지: 통과 2 → 1건만 저장
+		// 첫 페이지: 통과 1 + 플레이 10분 1 → 목표(4) 미달. 둘째 페이지: 통과 4 → 3건만 저장
 		givenReviewPage(1245620L, "koreana", "*", "c1",
 				reviewItemJson("ko-1", "보스 패턴 익히는 재미", 600), reviewItemJson("ko-2", "보스 패턴 익히는 재미", 10));
 		givenReviewPage(1245620L, "koreana", "c1", "c2",
-				reviewItemJson("ko-3", "탐험이 정말 즐거워요", 600), reviewItemJson("ko-4", "탐험이 정말 즐거워요", 600));
+				reviewItemJson("ko-3", "탐험이 정말 즐거워요", 600), reviewItemJson("ko-4", "탐험이 정말 즐거워요", 600),
+				reviewItemJson("ko-5", "탐험이 정말 즐거워요", 600), reviewItemJson("ko-6", "탐험이 정말 즐거워요", 600));
 
 		collectJob.run();
 
 		Game game = gameRepository.findBySteamAppId(1245620L).orElseThrow();
-		assertThat(reviewsOf(game)).extracting(Review::getSteamReviewId).containsExactlyInAnyOrder("ko-1", "ko-3");
+		assertThat(reviewsOf(game)).extracting(Review::getSteamReviewId)
+				.containsExactlyInAnyOrder("ko-1", "ko-3", "ko-4", "ko-5");
 		assertThat(game.getHelpfulReviewsSyncedAt()).isEqualTo(NOW);
 		verify(steamClient).fetchReviews(1245620L, "koreana", ReviewSort.HELPFUL, ReviewPurchaseType.STEAM, "*", 100);
 		verify(steamClient).fetchReviews(1245620L, "koreana", ReviewSort.HELPFUL, ReviewPurchaseType.STEAM, "c1", 100);
 		verify(steamClient, never()).fetchReviews(eq(1245620L), eq("koreana"), any(), any(), eq("c2"), anyInt());
-		// 받은 수(분모)에는 버린 통과분도 들어간다: 받음 4, 제외 1
-		String stats = "받음=4 품질제외=1(25%) 플레이없음=0(0%) 플레이짧음=1(25%) 글자수=0(0%) 반복=0(0%)";
+		// 받은 수(분모)에는 버린 통과분도 들어간다: 받음 6, 제외 1
+		String stats = "받음=6 품질제외=1(17%) 플레이없음=0(0%) 플레이짧음=1(17%) 글자수=0(0%) 반복=0(0%)";
 		assertThat(output).contains("[collect] 성공 appId=1245620").contains(stats + " 페이지상한=false");
 		assertThat(output).contains("[collect] 완료").contains("리뷰 " + stats + " 페이지상한=0개");
 		assertThat(output).doesNotContain("페이지 상한 도달");
@@ -784,10 +832,11 @@ class CollectJobTest {
 		collectJob.run();
 
 		Game game = gameRepository.findBySteamAppId(1245620L).orElseThrow();
-		verify(steamClient, times(10)).fetchReviews(eq(1245620L), eq("koreana"), any(), any(), anyString(), anyInt());
+		verify(steamClient, times(10)).fetchReviews(eq(1245620L), eq("koreana"), eq(ReviewSort.HELPFUL), any(), anyString(),
+				anyInt());
 		assertThat(reviewsOf(game)).extracting(Review::getSteamReviewId).containsExactly("ko-ok");
 		assertThat(game.getHelpfulReviewsSyncedAt()).isEqualTo(NOW);
-		assertThat(output).contains("[collect] 페이지 상한 도달 appId=1245620 언어=koreana 페이지=10 통과=1/2건");
+		assertThat(output).contains("[collect] 페이지 상한 도달 appId=1245620 정렬=HELPFUL 언어=koreana 페이지=10 통과=1/4건");
 		assertThat(output).contains("페이지상한=1개");
 	}
 
@@ -803,7 +852,8 @@ class CollectJobTest {
 
 		assertThat(result.noReviews()).isZero();
 		assertThat(gameRepository.findBySteamAppId(1245620L).orElseThrow().getHelpfulReviewsSyncedAt()).isEqualTo(NOW);
-		verify(steamClient, times(10)).fetchReviews(eq(1245620L), eq("koreana"), any(), any(), anyString(), anyInt());
+		verify(steamClient, times(10)).fetchReviews(eq(1245620L), eq("koreana"), eq(ReviewSort.HELPFUL), any(), anyString(),
+				anyInt());
 	}
 
 	@Test
@@ -1033,9 +1083,11 @@ class CollectJobTest {
 				"total_reviews":10},"reviews":[%s],"cursor":"*"}}""".formatted(idAndContent.length / 2, reviews);
 	}
 
+	/** 엘든 링이 어제도 순위에 있었고 수집을 마쳤으며, 도움이 됨 순은 syncedAt 에 받았다고 둔다 */
 	private void setHelpfulSyncedAt(Instant syncedAt) {
-		jdbcTemplate.update("update game set helpful_reviews_synced_at = ? where steam_app_id = 1245620",
-				Timestamp.from(syncedAt));
+		jdbcTemplate.update("update game set helpful_reviews_synced_at = ?, last_synced_at = ?, store_rank = 1,"
+				+ " store_ranked_at = ? where steam_app_id = 1245620",
+				Timestamp.from(syncedAt), Timestamp.from(syncedAt), Timestamp.from(syncedAt));
 	}
 
 	private List<Review> reviewsOf(Game game) {

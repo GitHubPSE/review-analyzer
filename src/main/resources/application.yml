@@ -62,14 +62,19 @@ steam:
     # appdetails content_descriptors.ids 에 이 번호가 있으면 수집하지 않고 순위 번호도 차지하지 않는다(정보·가격도 저장 안 함).
     # 3 = 성인 전용 성적 콘텐츠. 폭력 등 일반 성인 등급(1·2·5)은 그대로 수집한다. 비우면([]) 이 필터는 꺼진다
     excluded-content-descriptors: [3]
-    # 리뷰: 언어마다 "도움이 됨 순"만 받는다(최신순은 받지 않는다)
+    # 리뷰: 게임마다 창문(도움이 됨 순 칸 + 최신순 칸)을 채운다. 칸마다 languages 순서(한국어 먼저)로 채운다
     review:
-      languages: [english, koreana]
-      helpful-count: 50          # 언어별 목표 수(품질 기준 통과 수). 넘는 통과분은 버린다
-      max-pages-per-language: 10 # 한 번 수집에서 언어마다 받을 최대 페이지(100건씩). 상한에 걸리면 모인 만큼 저장
-      helpful-day-range: 365     # 도움이 됨 순 대상 기간(일). 1 이상, retention-days 이하
-      helpful-interval-days: 7   # 도움이 됨 순 수집 주기(일). 처음 등록된 게임은 바로 수집
-      retention-days: 365        # 작성일이 이보다 오래된 리뷰는 수집 뒤 지운다
+      languages: [koreana, english]  # 앞 언어부터 칸을 채운다(한국어 먼저, 모자라면 영어)
+      # 게임마다 리뷰 창문 = 도움이 됨 순 칸 + 최신순 칸. 한 칸이 모자라면 남는 자리를 다른 칸으로 채운다
+      helpful-slot: 250
+      recent-slot: 250
+      recent-daily-cap: 100      # 이미 있는 게임의 최신순 하루 최대(통과 수, 언어 합계). 새로 순위에 든 날은 상한 없이 칸까지
+      max-pages-per-language: 10 # 한 번 수집에서 정렬·언어마다 받을 최대 페이지(100건씩). 상한에 걸리면 모인 만큼 저장
+      helpful-day-range: 365     # 도움이 됨 순 대상 기간(일)
+      helpful-interval-days: 7   # 도움이 됨 순 수집 주기(일). 새로 순위에 든 게임·0건이었던 게임은 바로 수집
+      helpful-weekday-split: true  # 도움이 됨 순을 게임마다 정해진 요일(게임 id % 7)에만 받는다
+      fill-all-today: false      # 배포 첫날 수동 수집용: 요일·주기·하루 상한을 무시하고 모든 게임의 창문을 채운다
+      retention-days: 365        # 창문 밖 리뷰는 수집하고 이 일수가 지나면 지운다(창문 안은 지우지 않음)
       # 저장하지 않을 리뷰. 길이는 BBCode 태그와 안 보이는 문자를 지우고 앞뒤 공백만 자른 뒤 센다(중간 띄어쓰기는 셈)
       # 셀 글자(완성형 한글·영문·숫자)가 없거나 같은 글자가 절반 이상이면 제외한다
       quality:

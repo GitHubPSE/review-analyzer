@@ -1,6 +1,7 @@
 package io.github.githubpse.reviewanalyzer.collect.parser;
 
 import static io.github.githubpse.reviewanalyzer.collect.parser.JsonFields.optionalInt;
+import static io.github.githubpse.reviewanalyzer.collect.parser.JsonFields.optionalLong;
 import static io.github.githubpse.reviewanalyzer.collect.parser.JsonFields.optionalString;
 import static io.github.githubpse.reviewanalyzer.collect.parser.JsonFields.requiredArray;
 import static io.github.githubpse.reviewanalyzer.collect.parser.JsonFields.requiredBoolean;
@@ -61,6 +62,7 @@ public class ReviewPageParser {
 	private ReviewItem parseReview(JsonNode review) {
 		String content = optionalString(review, "review");
 		Integer votesUp = optionalInt(review, "votes_up");
+		Long updatedAt = optionalLong(review, "timestamp_updated");
 		return new ReviewItem(
 				requiredString(review, "recommendationid"),
 				requiredString(review, "language"),
@@ -68,6 +70,7 @@ public class ReviewPageParser {
 				content != null ? content : "",
 				optionalInt(review.path("author"), "playtime_at_review"),
 				votesUp != null ? votesUp : 0,
-				Instant.ofEpochSecond(requiredLong(review, "timestamp_created")));
+				Instant.ofEpochSecond(requiredLong(review, "timestamp_created")),
+				updatedAt != null ? Instant.ofEpochSecond(updatedAt) : null);
 	}
 }

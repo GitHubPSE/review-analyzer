@@ -1,0 +1,373 @@
+package io.github.githubpse.reviewanalyzer.collect.service;
+
+import static io.github.githubpse.reviewanalyzer.collect.SteamFixtures.read;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.BDDMockito.given;
+import static org.mockito.BDDMockito.willReturn;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+
+import io.github.githubpse.reviewanalyzer.TestcontainersConfiguration;
+import io.github.githubpse.reviewanalyzer.catalog.repository.GamePriceHistoryRepository;
+import io.github.githubpse.reviewanalyzer.catalog.repository.GameRepository;
+import io.github.githubpse.reviewanalyzer.collect.client.ReviewSort;
+import io.github.githubpse.reviewanalyzer.collect.client.SteamClient;
+import io.github.githubpse.reviewanalyzer.review.entity.Review;
+import io.github.githubpse.reviewanalyzer.review.repository.ReviewRepository;
+import io.github.githubpse.reviewanalyzer.catalog.entity.Game;
+import java.sql.Timestamp;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
+import java.util.List;
+import java.util.Map;
+import java.util.function.Function;
+import java.util.stream.Collectors;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
+import org.springframework.context.annotation.Import;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.bean.override.convention.TestBean;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.web.client.ResourceAccessException;
+
+/**
+ * 리뷰 창문(도움이 됨 순 칸 + 최신순 칸)을 날짜를 넘겨 가며 채우는 흐름을 확인한다.
+ * 창문을 작게(도움 2 + 최신 3 = 5), 최신순 하루 상한을 2건으로 잡는다. 게임은 엘든 링 하나다.
+ */
+@SpringBootTest(properties = {
+		"steam.collect.enabled=false",
+		"steam.collect.top-games=1",
+		"steam.collect.free-max-rank=1",
+		"steam.collect.page-size=3",
+		"steam.collect.max-rank=3",
+		"steam.collect.excluded-app-ids=999777",
+		"steam.request-interval=0s",
+		"steam.collect.review.helpful-slot=2",
+		"steam.collect.review.recent-slot=3",
+		"steam.collect.review.recent-daily-cap=2",
+		"steam.collect.review.helpful-weekday-split=false",
+		"steam.collect.review.quality.min-length.koreana=5",
+		"steam.collect.review.quality.min-length.english=10"
+})
+@Import(TestcontainersConfiguration.class)
+@ExtendWith(OutputCaptureExtension.class)
+class ReviewWindowCollectTest {
+
+	static final long APP = 1245620L;
+	static final Instant DAY1 = Instant.parse("2026-11-14T15:30:00Z");
+	static final MovableClock CLOCK = new MovableClock();
+
+	@TestBean
+	Clock clock;
+
+	static Clock clock() {
+		return CLOCK;
+	}
+
+	@MockitoBean
+	SteamClient steamClient;
+
+	@Autowired
+	CollectJob collectJob;
+
+	@Autowired
+	GameRepository gameRepository;
+
+	@Autowired
+	GamePriceHistoryRepository priceHistoryRepository;
+
+	@Autowired
+	ReviewRepository reviewRepository;
+
+	@Autowired
+	JdbcTemplate jdbcTemplate;
+
+	@BeforeEach
+	void setUp() {
+		CLOCK.now = DAY1;
+		reviewRepository.deleteAllInBatch();
+		priceHistoryRepository.deleteAllInBatch();
+		gameRepository.deleteAllInBatch();
+		gameRepository.save(Game.register(APP));
+		givenStore(APP);
+		given(steamClient.fetchAppDetails(APP)).willReturn(read("appdetails_1245620.json"));
+		given(steamClient.fetchReviews(anyLong(), anyString(), any(), any(), anyString(), anyInt()))
+				.willReturn(page("koreana", "*"));
+		given(steamClient.fetchReviewSummary(anyLong(), any())).willReturn(read("review_summary_all.json"));
+		given(steamClient.blockStats()).willReturn(new SteamClient.BlockStats(0, Duration.ZERO));
+	}
+
+	@Test
+	void 새_게임은_첫날_상한_없이_창문을_채우고_다음날은_하루_상한까지만_새_리뷰를_받는다(CapturedOutput output) {
+		givenDay1();
+
+		collectJob.run();
+
+		assertThat(window()).containsExactlyInAnyOrder("h1", "h2", "r3", "r2", "r1");
+
+		// 둘째 날: 새 리뷰 3건 중 상한 2건(r5, r45)만 받고 r4x 는 건너뛴다
+		nextDay();
+		givenRecent("koreana", "*", "*", review("r5", 500), review("r45", 400), review("r4x", 350), review("r3", 300),
+				review("r2", 200));
+
+		collectJob.run();
+
+		// 최신순 칸 3 = r5, r45, r3. 밀려난 r2·r1 은 DB 에 남고 창문 밖으로 나간다
+		assertThat(window()).containsExactlyInAnyOrder("h1", "h2", "r5", "r45", "r3");
+		assertThat(all()).containsKeys("r1", "r2").doesNotContainKey("r4x");
+		assertThat(output).contains("[collect] 최신순 하루 상한 도달 appId=1245620 언어=koreana 상한=2건")
+				.contains("최신순멈춤=koreana:하루상한,english:안받음");
+
+		// 셋째 날: 기준 시각(r5, 500)보다 오래된 r45 에서 멈춘다. 건너뛴 r4x 는 다시 받지 않는다
+		nextDay();
+		givenRecent("koreana", "*", "*", review("r6", 600), review("r5", 500), review("r45", 400), review("r4x", 350));
+
+		collectJob.run();
+
+		assertThat(all()).hasSize(8).doesNotContainKey("r4x");   // h1 h2 r1 r2 r3 r45 r5 r6
+		assertThat(window()).containsExactlyInAnyOrder("h1", "h2", "r6", "r5", "r45");
+		assertThat(output).contains("최신순멈춤=koreana:가진리뷰,english:안받음");
+	}
+
+	@Test
+	void 최신순은_기준_시각보다_오래된_리뷰를_만나면_가진리뷰로_멈춘다(CapturedOutput output) {
+		givenDay1();
+		collectJob.run();
+		nextDay();
+		// 기준 시각(r3, 300)과 같은 초에 쓴 새 리뷰 r4 도 받고, 더 오래된 r2 에서 멈춘다
+		givenRecent("koreana", "*", "*", review("r7", 400), review("r4", 300), review("r2", 200), review("r0", 50));
+
+		collectJob.run();
+
+		assertThat(all()).containsKey("r4").doesNotContainKey("r0");
+		assertThat(window()).containsExactlyInAnyOrder("h1", "h2", "r7", "r4", "r3");
+		assertThat(output).contains("최신순멈춤=koreana:가진리뷰,english:안받음");
+	}
+
+	@Test
+	void 한국어로_최신순_칸이_안_차면_영어로_채우고_차면_영어는_요청하지_않는다(CapturedOutput output) {
+		givenHelpful("koreana", review("h1", 10), review("h2", 20));
+		givenRecent("koreana", "*", "*", review("r3", 300));
+		givenRecent("english", "*", "*", englishReview("e1", 250), englishReview("e2", 240), englishReview("e3", 230));
+
+		collectJob.run();
+
+		// 한국어 1건 → 남은 2칸을 영어로
+		assertThat(window()).containsExactlyInAnyOrder("h1", "h2", "r3", "e1", "e2");
+		assertThat(output).contains("최신순멈춤=koreana:끝,english:칸참");
+
+		nextDay();
+		givenRecent("koreana", "*", "*", review("r8", 500), review("r9", 400), review("r3", 300));
+
+		collectJob.run();
+
+		// 한국어 1 + 새 2 = 3 으로 칸이 차서 영어는 요청하지 않는다(영어 기준 시각도 그대로)
+		verify(steamClient, times(1)).fetchReviews(eq(APP), eq("english"), eq(ReviewSort.RECENT), any(), anyString(),
+				anyInt());
+		assertThat(window()).containsExactlyInAnyOrder("h1", "h2", "r8", "r9", "r3");
+		assertThat(output).contains("최신순멈춤=koreana:끝,english:안받음");
+	}
+
+	@Test
+	void 도움이_됨_순이_모자라면_남는_자리를_최신순으로_채운다() {
+		givenHelpful("koreana", review("h1", 10));
+		givenRecent("koreana", "*", "*", review("r4", 400), review("r3", 300), review("r2", 200), review("r1", 100),
+				review("r0", 50));
+
+		collectJob.run();
+
+		// 도움 1건뿐이라 최신순 칸 목표는 5 - 1 = 4
+		assertThat(window()).containsExactlyInAnyOrder("h1", "r4", "r3", "r2", "r1");
+		assertThat(all()).doesNotContainKey("r0");
+	}
+
+	@Test
+	void 수정된_리뷰는_본문을_덮어쓰고_예전_분석을_지우며_수정_시각을_모르던_리뷰는_값만_채운다() {
+		givenDay1();
+		collectJob.run();
+		Map<String, Review> day1 = all();
+		jdbcTemplate.update("update review set steam_updated_at = null where steam_review_id = 'h2'");
+		insertAnalysis(day1.get("h1").getId());
+		insertAnalysis(day1.get("h2").getId());
+		insertAnalysis(day1.get("r3").getId());
+
+		// 8일 뒤: 도움이 됨 순 차례. h1 은 고쳐졌고, h2 는 수정 시각을 몰랐으며, r3 는 도움이 됨 수만 늘었다
+		CLOCK.now = DAY1.plus(Duration.ofDays(8));
+		givenHelpful("koreana",
+				review("h1", 10).replace("\"timestamp_updated\":10", "\"timestamp_updated\":900")
+						.replace("보스 패턴 익히는 재미", "패치 후 훨씬 쾌적해요"),
+				review("h2", 20).replace("보스 패턴 익히는 재미", "다른 본문이 와도 덮어쓰지 않음"));
+		givenRecent("koreana", "*", "*", review("r3", 300).replace("\"votes_up\":1", "\"votes_up\":42"));
+
+		collectJob.run();
+
+		Map<String, Review> after = all();
+		assertThat(after.get("h1").getContent()).isEqualTo("패치 후 훨씬 쾌적해요");
+		assertThat(after.get("h1").getSteamUpdatedAt()).isEqualTo(Instant.ofEpochSecond(900));
+		assertThat(after.get("h2").getContent()).isEqualTo("보스 패턴 익히는 재미");
+		assertThat(after.get("h2").getSteamUpdatedAt()).isEqualTo(Instant.ofEpochSecond(20));
+		assertThat(after.get("r3").getVotesUp()).isEqualTo(42);
+		assertThat(after.get("h1").getCollectedAt()).isEqualTo(DAY1);
+		assertThat(analyzedReviewIds()).containsExactlyInAnyOrder(day1.get("h2").getId(), day1.get("r3").getId());
+	}
+
+	@Test
+	void 다시_받았는데_품질_기준에_걸린_기존_리뷰는_창문에서_뺀다() {
+		givenDay1();
+		collectJob.run();
+
+		CLOCK.now = DAY1.plus(Duration.ofDays(8));
+		givenHelpful("koreana", review("h1", 10), review("h2", 20)
+				.replace("\"timestamp_updated\":20", "\"timestamp_updated\":800")
+				.replace("보스 패턴 익히는 재미", "ㅋㅋㅋㅋㅋㅋㅋㅋㅋㅋㅋㅋ"));
+
+		collectJob.run();
+
+		assertThat(window()).doesNotContain("h2").contains("h1");
+		assertThat(all().get("h2").getHelpfulRank()).isNull();
+	}
+
+	@Test
+	void 순위에서_빠지면_창문을_비우고_첫_페이지가_실패한_날은_창문을_그대로_둔다() {
+		givenDay1();
+		collectJob.run();
+
+		nextDay();
+		given(steamClient.fetchTopSellers(0, 3)).willThrow(new ResourceAccessException("Read timed out"));
+		collectJob.run();
+		assertThat(window()).hasSize(5);
+
+		nextDay();
+		givenStore(730L);
+		given(steamClient.fetchAppDetails(730L)).willReturn(read("appdetails_730_paid.json"));
+		collectJob.run();
+		assertThat(window()).isEmpty();
+		assertThat(all()).hasSize(5);   // 리뷰는 보관 정리 전까지 남는다
+	}
+
+	@Test
+	void 순위_밖에서_돌아온_날은_첫날처럼_상한_없이_창문을_다시_채운다(CapturedOutput output) {
+		givenDay1();
+		collectJob.run();
+		nextDay();
+		givenStore(730L);
+		given(steamClient.fetchAppDetails(730L)).willReturn(read("appdetails_730_paid.json"));
+		collectJob.run();
+
+		nextDay();
+		givenStore(APP);
+		givenRecent("koreana", "*", "*", review("r9", 900), review("r8", 800), review("r7", 700), review("r3", 300));
+		collectJob.run();
+
+		// 상한(2)보다 많은 3건을 받고, 도움이 됨 순은 주기 전이어도 다시 받는다
+		assertThat(window()).containsExactlyInAnyOrder("h1", "h2", "r9", "r8", "r7");
+		verify(steamClient, times(2)).fetchReviews(eq(APP), eq("koreana"), eq(ReviewSort.HELPFUL), any(), anyString(),
+				anyInt());
+	}
+
+	// ---- 준비 ----
+
+	/** 첫날 응답: 도움이 됨 순 h1·h2, 최신순 r3·r2·r1 */
+	private void givenDay1() {
+		givenHelpful("koreana", review("h1", 10), review("h2", 20));
+		givenRecent("koreana", "*", "*", review("r3", 300), review("r2", 200), review("r1", 100));
+	}
+
+	private void nextDay() {
+		CLOCK.now = CLOCK.now.plus(Duration.ofDays(1));
+	}
+
+	private void givenHelpful(String language, String... reviews) {
+		given(steamClient.fetchReviews(eq(APP), eq(language), eq(ReviewSort.HELPFUL), any(), anyString(), anyInt()))
+				.willReturn(page(language, "*", reviews));
+	}
+
+	private void givenRecent(String language, String cursor, String nextCursor, String... reviews) {
+		given(steamClient.fetchReviews(eq(APP), eq(language), eq(ReviewSort.RECENT), any(), eq(cursor), anyInt()))
+				.willReturn(page(language, nextCursor, reviews));
+	}
+
+	/** 작성 시각(epoch 초)을 정한 한국어 리뷰. 수정 시각은 작성 시각과 같다 */
+	private static String review(String id, long writtenAt) {
+		return item(id, "koreana", "보스 패턴 익히는 재미", writtenAt);
+	}
+
+	private static String englishReview(String id, long writtenAt) {
+		return item(id, "english", "Learning boss patterns is fun", writtenAt);
+	}
+
+	private static String item(String id, String language, String content, long writtenAt) {
+		return """
+				{"recommendationid":"%s","author":{"playtime_at_review":600},"language":"%s","review":"%s",
+				"timestamp_created":%d,"timestamp_updated":%d,"voted_up":true,"votes_up":1}"""
+				.formatted(id, language, content, writtenAt, writtenAt);
+	}
+
+	private static String page(String language, String nextCursor, String... reviews) {
+		return """
+				{"response":{"query_summary":{"num_reviews":%d},"reviews":[%s],"cursor":"%s"}}"""
+				.formatted(reviews.length, String.join(",", reviews), nextCursor);
+	}
+
+	private void givenStore(long... appIds) {
+		StringBuilder rows = new StringBuilder();
+		for (long appId : appIds) {
+			rows.append("<a href=\\\"https://store/app/%d/\\\" data-ds-appid=\\\"%d\\\" class=\\\"search_result_row\\\"></a>"
+					.formatted(appId, appId));
+		}
+		// 앞에서 예외로 정해 둔 응답도 바꿀 수 있게 willReturn().given() 형태로 쓴다
+		willReturn("{\"success\":1,\"results_html\":\"%s\",\"total_count\":%d}".formatted(rows, appIds.length))
+				.given(steamClient).fetchTopSellers(0, 3);
+	}
+
+	private void insertAnalysis(long reviewId) {
+		jdbcTemplate.update("insert into review_analysis (review_id, model_name, prompt_version, status, analyzed_at)"
+				+ " values (?, 'test', 'v-test', 'SUCCESS', ?)", reviewId, Timestamp.from(DAY1));
+	}
+
+	private List<Long> analyzedReviewIds() {
+		return jdbcTemplate.queryForList("select review_id from review_analysis", Long.class);
+	}
+
+	private Map<String, Review> all() {
+		return reviewRepository.findAll().stream().collect(Collectors.toMap(Review::getSteamReviewId, Function.identity()));
+	}
+
+	private List<String> window() {
+		return reviewRepository.findAll().stream().filter(Review::isInWindow).map(Review::getSteamReviewId).toList();
+	}
+
+	/** 테스트 안에서 날짜를 넘길 수 있는 시계 */
+	static final class MovableClock extends Clock {
+
+		volatile Instant now = DAY1;
+
+		@Override
+		public ZoneId getZone() {
+			return ZoneOffset.UTC;
+		}
+
+		@Override
+		public Clock withZone(ZoneId zone) {
+			return this;
+		}
+
+		@Override
+		public Instant instant() {
+			return now;
+		}
+	}
+}
