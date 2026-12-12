@@ -43,7 +43,7 @@ class ReviewRetentionServiceTest {
 
 	private ReviewRetentionService service(int retentionDays) {
 		SteamProperties.Review review = new SteamProperties.Review(List.of("koreana"), 250, 250, 100, 10, 365, 7, true, false,
-				retentionDays, new SteamProperties.Quality(Map.of("koreana", 15), 30));
+				retentionDays, new SteamProperties.Quality(Map.of("koreana", 15), 30, 0.9, 50));
 		SteamProperties properties = new SteamProperties("https://store", "https://api", Duration.ofSeconds(5),
 				Duration.ofSeconds(10), Duration.ZERO,
 				new SteamProperties.Block(List.of(Duration.ofSeconds(5)), Duration.ofSeconds(60)), new SteamProperties.Collect(true, "-", false, 50, 100, 300, 50, Set.of(), Set.of(), review));

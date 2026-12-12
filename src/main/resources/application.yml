@@ -82,6 +82,8 @@ steam:
           koreana: 15
           english: 30
         min-playtime-minutes: 30 # 작성 시점 플레이 시간(분)이 이보다 짧거나 없으면 제외
+        no-playtime-skip-ratio: 0.9 # 게임에서 플레이 시간이 없는 리뷰가 이 비율 이상이면 그 게임만 플레이 시간 검사 생략(통합 런처 게임)
+        no-playtime-min-sample: 50  # 위 비율을 볼 최소 리뷰 수. 그날 받은 수가 적으면 저장된 리뷰로 본다
 
 # 2단계 LLM 항목 분석. 시각은 Asia/Seoul 기준
 analysis:

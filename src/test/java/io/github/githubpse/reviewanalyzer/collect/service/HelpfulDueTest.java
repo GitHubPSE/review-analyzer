@@ -62,6 +62,6 @@ class HelpfulDueTest {
 
 	private static SteamProperties.Review config(boolean weekdaySplit, boolean fillAllToday) {
 		return new SteamProperties.Review(List.of("koreana", "english"), 250, 250, 100, 10, 365, 7, weekdaySplit,
-				fillAllToday, 365, new SteamProperties.Quality(Map.of("koreana", 15, "english", 30), 30));
+				fillAllToday, 365, new SteamProperties.Quality(Map.of("koreana", 15, "english", 30), 30, 0.9, 50));
 	}
 }

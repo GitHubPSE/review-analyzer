@@ -85,6 +85,12 @@ public interface ReviewRepository extends JpaRepository<Review, Long> {
 	@Query(value = "UPDATE review SET in_window = FALSE WHERE game_id IN (:gameIds) AND in_window", nativeQuery = true)
 	int clearWindow(@Param("gameIds") Collection<Long> gameIds);
 
+	/** 게임에 저장된 리뷰 수 */
+	long countByGameId(Long gameId);
+
+	/** 게임에 저장된 리뷰 중 작성 시점 플레이 시간이 없는 수(플레이 시간 검사를 생략했던 게임) */
+	long countByGameIdAndPlaytimeAtReviewIsNull(Long gameId);
+
 	/** 게임에서 최신순으로 받은 리뷰(첫날 창문을 미리 계산할 때 이번에 받은 리뷰와 합친다) */
 	@Query("""
 			select new io.github.githubpse.reviewanalyzer.review.dto.RecentReviewKey(r.steamReviewId, r.language, r.writtenAt)

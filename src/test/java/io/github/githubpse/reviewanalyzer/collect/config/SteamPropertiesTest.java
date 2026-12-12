@@ -12,7 +12,7 @@ import org.junit.jupiter.api.Test;
 class SteamPropertiesTest {
 
 	static final SteamProperties.Quality QUALITY = new SteamProperties.Quality(
-			Map.of("koreana", 15, "english", 30), 30);
+			Map.of("koreana", 15, "english", 30), 30, 0.9, 50);
 
 	@Test
 	void 기본_설정은_통과한다() {
@@ -42,7 +42,7 @@ class SteamPropertiesTest {
 
 	@Test
 	void 수집_언어의_최소_길이가_없으면_실패한다() {
-		SteamProperties.Quality koreanOnly = new SteamProperties.Quality(Map.of("koreana", 15), 30);
+		SteamProperties.Quality koreanOnly = new SteamProperties.Quality(Map.of("koreana", 15), 30, 0.9, 50);
 
 		assertThatThrownBy(() -> review(365, 365, koreanOnly))
 				.isInstanceOf(IllegalArgumentException.class)
@@ -51,8 +51,8 @@ class SteamPropertiesTest {
 
 	@Test
 	void 최소_플레이_시간이_음수면_실패한다() {
-		assertThatCode(() -> new SteamProperties.Quality(Map.of(), 0)).doesNotThrowAnyException();
-		assertThatThrownBy(() -> new SteamProperties.Quality(Map.of(), -1))
+		assertThatCode(() -> new SteamProperties.Quality(Map.of(), 0, 0.9, 50)).doesNotThrowAnyException();
+		assertThatThrownBy(() -> new SteamProperties.Quality(Map.of(), -1, 0.9, 50))
 				.isInstanceOf(IllegalArgumentException.class)
 				.hasMessageContaining("min-playtime-minutes");
 	}
