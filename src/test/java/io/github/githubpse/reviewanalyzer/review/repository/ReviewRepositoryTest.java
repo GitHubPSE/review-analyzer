@@ -80,16 +80,16 @@ class ReviewRepositoryTest {
 	}
 
 	@Test
-	void 창문_밖이면서_수집일이_기준보다_오래된_리뷰만_지운다() {
+	void 박스_밖이면서_수집일이_기준보다_오래된_리뷰만_지운다() {
 		Instant cutoff = Instant.parse("2025-11-14T00:00:00Z");
 		Review oldOut = reviewRepository.save(collected("old-out", cutoff.minusSeconds(1)));
 		Review oldIn = reviewRepository.save(collected("old-in", cutoff.minusSeconds(1)));
 		reviewRepository.save(collected("edge-out", cutoff));
 		reviewRepository.save(collected("new-out", Instant.parse("2026-11-01T00:00:00Z")));
 		reviewRepository.flush();
-		reviewRepository.updateWindow(game.getId(), new Long[] {oldIn.getId()});
+		reviewRepository.updateBox(game.getId(), new Long[] {oldIn.getId()});
 
-		int deleted = reviewRepository.deleteOutOfWindowCollectedBefore(cutoff);
+		int deleted = reviewRepository.deleteOutOfBoxCollectedBefore(cutoff);
 		em.clear();
 
 		assertThat(deleted).isEqualTo(1);
@@ -99,19 +99,19 @@ class ReviewRepositoryTest {
 	}
 
 	@Test
-	void 창문을_바꾸면_ids_밖은_창문_밖이_되고_순위에서_빠지면_모두_밖이_된다() {
+	void 박스를_바꾸면_ids_밖은_박스_밖이_되고_순위에서_빠지면_모두_밖이_된다() {
 		Review a = reviewRepository.save(review("a", "koreana", 1, Instant.parse("2026-11-01T00:00:00Z")));
 		Review b = reviewRepository.save(review("b", "koreana", 1, Instant.parse("2026-11-01T00:00:00Z")));
 		reviewRepository.flush();
 
-		reviewRepository.updateWindow(game.getId(), new Long[] {a.getId(), b.getId()});
-		reviewRepository.updateWindow(game.getId(), new Long[] {b.getId()});
-		assertThat(reviewRepository.findById(a.getId()).orElseThrow().isInWindow()).isFalse();
-		assertThat(reviewRepository.findById(b.getId()).orElseThrow().isInWindow()).isTrue();
+		reviewRepository.updateBox(game.getId(), new Long[] {a.getId(), b.getId()});
+		reviewRepository.updateBox(game.getId(), new Long[] {b.getId()});
+		assertThat(reviewRepository.findById(a.getId()).orElseThrow().isInBox()).isFalse();
+		assertThat(reviewRepository.findById(b.getId()).orElseThrow().isInBox()).isTrue();
 
-		reviewRepository.clearWindow(List.of(game.getId()));
-		em.clear();   // clearWindow 는 영속성 컨텍스트를 비우지 않는다
-		assertThat(reviewRepository.findById(b.getId()).orElseThrow().isInWindow()).isFalse();
+		reviewRepository.clearBox(List.of(game.getId()));
+		em.clear();   // clearBox 는 영속성 컨텍스트를 비우지 않는다
+		assertThat(reviewRepository.findById(b.getId()).orElseThrow().isInBox()).isFalse();
 	}
 
 	@Test

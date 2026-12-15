@@ -84,7 +84,7 @@ public record SteamProperties(
 	}
 
 	/**
-	 * 리뷰 수집·보관 설정. 게임마다 리뷰 창문(도움이 됨 순 칸 + 최신순 칸)을 채운다.
+	 * 리뷰 수집·보관 설정. 게임마다 리뷰 박스(도움이 됨 순 칸 + 최신순 칸)를 채운다.
 	 * 각 칸은 languages 의 앞 언어부터 채우고 모자라면 다음 언어로 채운다.
 	 *
 	 * @param languages           수집할 리뷰 언어(Steam API 언어 코드). 앞에 둔 언어부터 칸을 채운다
@@ -95,8 +95,8 @@ public record SteamProperties(
 	 * @param helpfulDayRange     "도움이 됨 순" 대상 기간(일)
 	 * @param helpfulIntervalDays "도움이 됨 순" 수집 주기(일)
 	 * @param helpfulWeekdaySplit true 면 도움이 됨 순을 게임마다 정해진 요일(게임 id % 7)에만 받아 하루 요청량을 고르게 한다
-	 * @param fillAllToday        true 면 이번 실행은 요일·주기·하루 상한을 무시하고 모든 게임의 창문을 채운다(배포 첫날 수동 수집용)
-	 * @param retentionDays       창문 밖 리뷰를 수집하고 이 일수가 지나면 정리 단계에서 지운다. 창문 안 리뷰는 지우지 않는다
+	 * @param fillAllToday        true 면 이번 실행은 요일·주기·하루 상한을 무시하고 모든 게임의 박스를 채운다(배포 첫날 수동 수집용)
+	 * @param retentionDays       박스 밖 리뷰를 수집하고 이 일수가 지나면 정리 단계에서 지운다. 박스 안 리뷰는 지우지 않는다
 	 * @param quality             저장하지 않을 리뷰(플레이 시간 짧음, 너무 짧음, 같은 글자 반복) 기준
 	 */
 	public record Review(
@@ -132,8 +132,8 @@ public record SteamProperties(
 			}
 		}
 
-		/** 창문 전체 크기(두 칸 합) */
-		public int windowSize() {
+		/** 박스 전체 크기(두 칸 합) */
+		public int boxSize() {
 			return helpfulSlot + recentSlot;
 		}
 

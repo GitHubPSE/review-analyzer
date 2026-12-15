@@ -24,21 +24,21 @@ class ReviewRetentionServiceTest {
 	ReviewRepository reviewRepository = mock(ReviewRepository.class);
 
 	@Test
-	void 창문_밖이고_보관_기간보다_오래_전에_수집한_리뷰를_지운다() {
-		given(reviewRepository.deleteOutOfWindowCollectedBefore(any())).willReturn(7);
+	void 박스_밖이고_보관_기간보다_오래_전에_수집한_리뷰를_지운다() {
+		given(reviewRepository.deleteOutOfBoxCollectedBefore(any())).willReturn(7);
 		ReviewRetentionService service = service(365);
 
 		int deleted = service.deleteExpired();
 
 		assertThat(deleted).isEqualTo(7);
-		then(reviewRepository).should().deleteOutOfWindowCollectedBefore(NOW.minus(Duration.ofDays(365)));
+		then(reviewRepository).should().deleteOutOfBoxCollectedBefore(NOW.minus(Duration.ofDays(365)));
 	}
 
 	@Test
 	void 보관_기간은_설정값을_따른다() {
 		service(30).deleteExpired();
 
-		then(reviewRepository).should().deleteOutOfWindowCollectedBefore(Instant.parse("2026-10-15T16:00:00Z"));
+		then(reviewRepository).should().deleteOutOfBoxCollectedBefore(Instant.parse("2026-10-15T16:00:00Z"));
 	}
 
 	private ReviewRetentionService service(int retentionDays) {

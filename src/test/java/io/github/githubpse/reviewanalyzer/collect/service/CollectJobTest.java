@@ -50,7 +50,7 @@ import org.springframework.web.client.ResourceAccessException;
  * 실제 Steam 호출 없이 샘플 JSON 으로 수집 → 저장 흐름을 검증한다.
  * 기본 상점 순위는 [1245620 엘든 링, 730 CS2], 유료 TOP 게임 수는 2개다. 순위 동작은 아래쪽 테스트에서 따로 확인한다.
  * 순위 페이지는 3줄씩, 무료 게임은 2위 안만, 순위는 6위까지만 보도록 작게 잡는다.
- * 창문을 작게(도움이 됨 2 + 최신 2 = 4) 잡는다. 창문을 날짜별로 채우는 흐름은 ReviewWindowCollectTest 가 확인한다.
+ * 박스를 작게(도움이 됨 2 + 최신 2 = 4) 잡는다. 박스를 날짜별로 채우는 흐름은 ReviewBoxCollectTest 가 확인한다.
  * 리뷰 품질 기준은 짧은 샘플 문장이 통과하도록 낮춰 두고, 품질 기준 테스트에서는 걸러질 리뷰를 따로 준다.
  */
 @SpringBootTest(properties = {
@@ -116,7 +116,7 @@ class CollectJobTest {
 	}
 
 	@Test
-	void 새_게임은_도움이_됨_순을_한국어부터_받고_창문이_모자라면_영어로_채운다() {
+	void 새_게임은_도움이_됨_순을_한국어부터_받고_박스가_모자라면_영어로_채운다() {
 		givenEldenRing();
 		givenCs2();
 
@@ -126,14 +126,14 @@ class CollectJobTest {
 		Game eldenRing = gameRepository.findBySteamAppId(1245620L).orElseThrow();
 		List<Review> reviews = reviewsOf(eldenRing);
 
-		// 창문 4(도움 2 + 최신 2) 중 최신순이 0건이라 도움이 됨 순으로 4건까지: 한국어 3건 전부 + 영어 1건
+		// 박스 4(도움 2 + 최신 2) 중 최신순이 0건이라 도움이 됨 순으로 4건까지: 한국어 3건 전부 + 영어 1건
 		assertThat(reviews).filteredOn(r -> r.getLanguage().equals("koreana"))
 				.extracting(Review::getSteamReviewId)
 				.containsExactlyInAnyOrder("900000003", "900000011", "900000012");
 		assertThat(reviews).filteredOn(r -> r.getLanguage().equals("english"))
 				.extracting(Review::getSteamReviewId)
 				.containsExactly("800000011");
-		assertThat(reviews).allMatch(Review::isInWindow);
+		assertThat(reviews).allMatch(Review::isInBox);
 		// 요약 요청에 딸려 온 리뷰(700000001)는 저장하지 않는다. 새 게임은 최신순도 같은 날 받는다
 		assertThat(reviews).extracting(Review::getSteamReviewId).doesNotContain("700000001", "800000012");
 		verify(steamClient).fetchReviews(eq(1245620L), eq("koreana"), eq(ReviewSort.RECENT), any(), anyString(), anyInt());
@@ -578,11 +578,11 @@ class CollectJobTest {
 	}
 
 	@Test
-	void 같은_날_두_게임이_순위에서_빠지면_둘_다_순위가_비고_창문도_빈다() {
+	void 같은_날_두_게임이_순위에서_빠지면_둘_다_순위가_비고_박스도_빈다() {
 		givenEldenRing();
 		givenCs2();
 		collectJob.run();
-		assertThat(reviewRepository.findAll()).anyMatch(Review::isInWindow);
+		assertThat(reviewRepository.findAll()).anyMatch(Review::isInBox);
 		gameRepository.saveAll(List.of(Game.register(111L), Game.register(222L)));
 		givenPaidGame(111L);
 		givenPaidGame(222L);
@@ -594,15 +594,15 @@ class CollectJobTest {
 		assertThat(rankOf(730L)).isNull();
 		assertThat(rankOf(111L)).isEqualTo(1);
 		assertThat(rankOf(222L)).isEqualTo(2);
-		assertThat(reviewRepository.findAll()).noneMatch(Review::isInWindow);
+		assertThat(reviewRepository.findAll()).noneMatch(Review::isInBox);
 	}
 
 	@Test
-	void 도움순_차례에_0건이면_예전_도움순_순위와_창문을_그대로_둔다() {
+	void 도움순_차례에_0건이면_예전_도움순_순위와_박스를_그대로_둔다() {
 		givenEldenRing();
 		givenCs2();
 		collectJob.run();
-		List<String> windowBefore = reviewRepository.findAll().stream().filter(Review::isInWindow)
+		List<String> boxBefore = reviewRepository.findAll().stream().filter(Review::isInBox)
 				.map(Review::getSteamReviewId).toList();
 		setHelpfulSyncedAt(NOW.minus(Duration.ofDays(7)));
 		givenReviews(1245620L, "koreana", ReviewSort.HELPFUL, "reviews_empty.json");
@@ -610,8 +610,8 @@ class CollectJobTest {
 
 		collectJob.run();
 
-		assertThat(reviewRepository.findAll()).filteredOn(Review::isInWindow).extracting(Review::getSteamReviewId)
-				.containsExactlyInAnyOrderElementsOf(windowBefore);
+		assertThat(reviewRepository.findAll()).filteredOn(Review::isInBox).extracting(Review::getSteamReviewId)
+				.containsExactlyInAnyOrderElementsOf(boxBefore);
 		assertThat(reviewRepository.findAll()).filteredOn(r -> r.getHelpfulRank() != null).hasSize(4);
 		assertThat(gameRepository.findBySteamAppId(1245620L).orElseThrow().getHelpfulReviewsEmptyAt()).isEqualTo(NOW);
 	}
@@ -789,7 +789,7 @@ class CollectJobTest {
 	@Test
 	@ExtendWith(OutputCaptureExtension.class)
 	void 통과분이_목표에_못_미치면_다음_페이지를_100건씩_받고_넘은_통과분은_버린다(CapturedOutput output) {
-		// 새 게임이라 도움이 됨 순 목표는 창문 크기 4
+		// 새 게임이라 도움이 됨 순 목표는 박스 크기 4
 		givenStore(1245620L);
 		given(steamClient.fetchAppDetails(1245620L)).willReturn(read("appdetails_1245620.json"));
 		// 첫 페이지: 통과 1 + 플레이 10분 1 → 목표(4) 미달. 둘째 페이지: 통과 4 → 3건만 저장
