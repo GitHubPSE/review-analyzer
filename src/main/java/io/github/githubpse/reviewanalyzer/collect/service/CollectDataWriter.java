@@ -78,7 +78,7 @@ public class CollectDataWriter {
 	}
 
 	/**
-	 * 오늘 고른 게임(유료 TOP N + 순위 안 무료)에 상점 순위를 기록하고, 그 밖의 게임은 순위를 비우고 리뷰를 모두 창문 밖으로 뺀다.
+	 * 오늘 고른 게임(유료 TOP N + 순위 안 무료)에 상점 순위를 기록하고, 그 밖의 게임은 순위를 비우고 리뷰를 모두 박스 밖으로 뺀다.
 	 * 목록 API 가 순위로 대상을 고르므로 한 트랜잭션에서 바꾼다.
 	 */
 	@Transactional
@@ -94,7 +94,7 @@ public class CollectDataWriter {
 			}
 		}
 		if (!dropped.isEmpty()) {
-			reviewRepository.clearWindow(dropped);
+			reviewRepository.clearBox(dropped);
 		}
 		for (RankedGame r : byGameId.values()) {
 			Game game = gameRepository.findById(r.gameId())
@@ -108,7 +108,7 @@ public class CollectDataWriter {
 	}
 
 	/**
-	 * 받은 리뷰를 저장하고 게임의 리뷰 창문을 다시 계산한 뒤 리뷰 요약·동기화 시각을 기록한다. 품질 기준은 호출하는 쪽에서 이미 적용했다.
+	 * 받은 리뷰를 저장하고 게임의 리뷰 박스를 다시 계산한 뒤 리뷰 요약·동기화 시각을 기록한다. 품질 기준은 호출하는 쪽에서 이미 적용했다.
 	 *
 	 * <ul>
 	 *   <li>새 리뷰는 저장하고, 이미 있는 리뷰는 다시 받은 값으로 갱신한다(도움이 됨 수, 수정된 본문).
@@ -122,7 +122,7 @@ public class CollectDataWriter {
 	 */
 	@Transactional
 	public SavedReviews saveReviews(Long gameId, ReviewSummary summary, ReviewBatch batch, Instant collectedAt) {
-		// Steam 이 0건을 돌려준 날은 받지 않은 것으로 보고 예전 순위를 그대로 둔다(일시적인 0건에 창문이 흔들리지 않게)
+		// Steam 이 0건을 돌려준 날은 받지 않은 것으로 보고 예전 순위를 그대로 둔다(일시적인 0건에 박스가 흔들리지 않게)
 		boolean rerank = batch.helpfulFetched() && batch.helpfulReceived() > 0;
 		if (rerank) {
 			reviewRepository.clearHelpfulRanks(gameId);   // 영속성 컨텍스트를 비우므로 엔티티를 읽기 전에 한다
@@ -164,9 +164,9 @@ public class CollectDataWriter {
 		}
 		reviewRepository.flush();
 
-		Set<Long> window = ReviewWindowCalculator.select(reviewRepository.findWindowCandidates(gameId),
+		Set<Long> box = ReviewBoxCalculator.select(reviewRepository.findBoxCandidates(gameId),
 				reviewConfig.languages(), reviewConfig.helpfulSlot(), reviewConfig.recentSlot());
-		reviewRepository.updateWindow(gameId, window.toArray(Long[]::new));
+		reviewRepository.updateBox(gameId, box.toArray(Long[]::new));
 
 		game = gameRepository.findById(gameId).orElseThrow();   // 위의 UPDATE 가 영속성 컨텍스트를 비웠다
 		game.updateReviewSummary(summary.reviewScore(), summary.totalPositive(),
@@ -179,7 +179,7 @@ public class CollectDataWriter {
 				game.markHelpfulReviewsEmpty(collectedAt);
 			}
 		}
-		return new SavedReviews(counts.created, counts.modified.size(), window.size());
+		return new SavedReviews(counts.created, counts.modified.size(), box.size());
 	}
 
 	/** 이미 있으면 다시 받은 값으로 갱신하고, 없으면 새로 만든다(같은 실행에서 두 번 나오면 처음 만든 것을 쓴다) */
@@ -210,9 +210,9 @@ public class CollectDataWriter {
 	 *
 	 * @param created    새로 저장한 리뷰 수
 	 * @param modified   본문을 덮어써 다시 분석하게 된 리뷰 수
-	 * @param windowSize 다시 계산한 창문 크기
+	 * @param boxSize 다시 계산한 박스 크기
 	 */
-	public record SavedReviews(int created, int modified, int windowSize) {
+	public record SavedReviews(int created, int modified, int boxSize) {
 	}
 
 	private static final class Counts {

@@ -90,7 +90,7 @@ class AnalysisJobTest {
 				review(top, "A-votes-5", 5),
 				review(top, "A-votes-50", 50),
 				review(top, "A-votes-20", 20)));
-		jdbcTemplate.update("update review set in_window = true");   // 분석은 창문 안 리뷰만 한다
+		jdbcTemplate.update("update review set in_box = true");   // 분석은 박스 안 리뷰만 한다
 
 		given(ollamaClient.chat(anyString(), anyString(), any(), anyInt())).willAnswer(invocation -> {
 			String message = invocation.getArgument(1);
@@ -117,8 +117,8 @@ class AnalysisJobTest {
 	}
 
 	@Test
-	void 창문_밖_리뷰는_분석하지_않고_남은_수에도_세지_않는다() {
-		jdbcTemplate.update("update review set in_window = false where steam_review_id = 'A-votes-50'");
+	void 박스_밖_리뷰는_분석하지_않고_남은_수에도_세지_않는다() {
+		jdbcTemplate.update("update review set in_box = false where steam_review_id = 'A-votes-50'");
 
 		AnalysisJob.Result result = analysisJob.run("테스트", LATER, Integer.MAX_VALUE);
 

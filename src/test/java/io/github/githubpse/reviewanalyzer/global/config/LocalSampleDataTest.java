@@ -49,8 +49,8 @@ class LocalSampleDataTest {
 				""")).isZero();
 		// 수집 중(정보 없음) 게임
 		assertThat(count("SELECT COUNT(*) FROM game WHERE name IS NULL AND last_synced_at IS NULL")).isEqualTo(1);
-		// 샘플 리뷰는 모두 창문 안이라 창문 기준 화면·집계에서도 보인다
-		assertThat(count("SELECT COUNT(*) FROM review WHERE NOT in_window")).isZero();
+		// 샘플 리뷰는 모두 박스 안이라 박스 기준 화면·집계에서도 보인다
+		assertThat(count("SELECT COUNT(*) FROM review WHERE NOT in_box")).isZero();
 		// 할인 중인 최근 가격
 		assertThat(count("SELECT COUNT(*) FROM game_price_history WHERE discount_percent > 0 AND collected_date = CURRENT_DATE"))
 				.isPositive();

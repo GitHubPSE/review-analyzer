@@ -70,9 +70,9 @@ public class Review {
 	@Column(nullable = false)
 	private boolean recentFetched;
 
-	/** 게임 리뷰 창문(도움이 됨 순 칸 + 최신순 칸) 안이면 true. 수집이 끝날 때마다 게임 단위로 다시 계산한다 */
+	/** 게임 리뷰 박스(도움이 됨 순 칸 + 최신순 칸) 안이면 true. 수집이 끝날 때마다 게임 단위로 다시 계산한다 */
 	@Column(nullable = false)
-	private boolean inWindow;
+	private boolean inBox;
 
 	private Review(Game game, String steamReviewId, String language, Boolean positive, String content,
 			Integer playtimeAtReview, Integer votesUp, Instant writtenAt, Instant steamUpdatedAt, Instant collectedAt) {

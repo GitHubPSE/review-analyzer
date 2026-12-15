@@ -44,8 +44,8 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.web.client.ResourceAccessException;
 
 /**
- * 리뷰 창문(도움이 됨 순 칸 + 최신순 칸)을 날짜를 넘겨 가며 채우는 흐름을 확인한다.
- * 창문을 작게(도움 2 + 최신 3 = 5), 최신순 하루 상한을 2건으로 잡는다. 게임은 엘든 링 하나다.
+ * 리뷰 박스(도움이 됨 순 칸 + 최신순 칸)를 날짜를 넘겨 가며 채우는 흐름을 확인한다.
+ * 박스를 작게(도움 2 + 최신 3 = 5), 최신순 하루 상한을 2건으로 잡는다. 게임은 엘든 링 하나다.
  */
 @SpringBootTest(properties = {
 		"steam.collect.enabled=false",
@@ -64,7 +64,7 @@ import org.springframework.web.client.ResourceAccessException;
 })
 @Import(TestcontainersConfiguration.class)
 @ExtendWith(OutputCaptureExtension.class)
-class ReviewWindowCollectTest {
+class ReviewBoxCollectTest {
 
 	static final long APP = 1245620L;
 	static final Instant DAY1 = Instant.parse("2026-11-14T15:30:00Z");
@@ -111,12 +111,12 @@ class ReviewWindowCollectTest {
 	}
 
 	@Test
-	void 새_게임은_첫날_상한_없이_창문을_채우고_다음날은_하루_상한까지만_새_리뷰를_받는다(CapturedOutput output) {
+	void 새_게임은_첫날_상한_없이_박스를_채우고_다음날은_하루_상한까지만_새_리뷰를_받는다(CapturedOutput output) {
 		givenDay1();
 
 		collectJob.run();
 
-		assertThat(window()).containsExactlyInAnyOrder("h1", "h2", "r3", "r2", "r1");
+		assertThat(box()).containsExactlyInAnyOrder("h1", "h2", "r3", "r2", "r1");
 
 		// 둘째 날: 새 리뷰 3건 중 상한 2건(r5, r45)만 받고 r4x 는 건너뛴다
 		nextDay();
@@ -125,8 +125,8 @@ class ReviewWindowCollectTest {
 
 		collectJob.run();
 
-		// 최신순 칸 3 = r5, r45, r3. 밀려난 r2·r1 은 DB 에 남고 창문 밖으로 나간다
-		assertThat(window()).containsExactlyInAnyOrder("h1", "h2", "r5", "r45", "r3");
+		// 최신순 칸 3 = r5, r45, r3. 밀려난 r2·r1 은 DB 에 남고 박스 밖으로 나간다
+		assertThat(box()).containsExactlyInAnyOrder("h1", "h2", "r5", "r45", "r3");
 		assertThat(all()).containsKeys("r1", "r2").doesNotContainKey("r4x");
 		assertThat(output).contains("[collect] 최신순 하루 상한 도달 appId=1245620 언어=koreana 상한=2건")
 				.contains("최신순멈춤=koreana:하루상한,english:안받음");
@@ -138,7 +138,7 @@ class ReviewWindowCollectTest {
 		collectJob.run();
 
 		assertThat(all()).hasSize(8).doesNotContainKey("r4x");   // h1 h2 r1 r2 r3 r45 r5 r6
-		assertThat(window()).containsExactlyInAnyOrder("h1", "h2", "r6", "r5", "r45");
+		assertThat(box()).containsExactlyInAnyOrder("h1", "h2", "r6", "r5", "r45");
 		assertThat(output).contains("최신순멈춤=koreana:가진리뷰,english:안받음");
 	}
 
@@ -153,7 +153,7 @@ class ReviewWindowCollectTest {
 		collectJob.run();
 
 		assertThat(all()).containsKey("r4").doesNotContainKey("r0");
-		assertThat(window()).containsExactlyInAnyOrder("h1", "h2", "r7", "r4", "r3");
+		assertThat(box()).containsExactlyInAnyOrder("h1", "h2", "r7", "r4", "r3");
 		assertThat(output).contains("최신순멈춤=koreana:가진리뷰,english:안받음");
 	}
 
@@ -166,7 +166,7 @@ class ReviewWindowCollectTest {
 		collectJob.run();
 
 		// 한국어 1건 → 남은 2칸을 영어로
-		assertThat(window()).containsExactlyInAnyOrder("h1", "h2", "r3", "e1", "e2");
+		assertThat(box()).containsExactlyInAnyOrder("h1", "h2", "r3", "e1", "e2");
 		assertThat(output).contains("최신순멈춤=koreana:끝,english:칸참");
 
 		nextDay();
@@ -177,20 +177,20 @@ class ReviewWindowCollectTest {
 		// 한국어 1 + 새 2 = 3 으로 칸이 차서 영어는 요청하지 않는다(영어 기준 시각도 그대로)
 		verify(steamClient, times(1)).fetchReviews(eq(APP), eq("english"), eq(ReviewSort.RECENT), any(), anyString(),
 				anyInt());
-		assertThat(window()).containsExactlyInAnyOrder("h1", "h2", "r8", "r9", "r3");
+		assertThat(box()).containsExactlyInAnyOrder("h1", "h2", "r8", "r9", "r3");
 		assertThat(output).contains("최신순멈춤=koreana:끝,english:안받음");
 	}
 
 	@Test
-	void 첫날_최신순이_칸을_채우면_창문에_못_들어갈_도움이_됨_순_뒷순위는_저장하지_않는다() {
+	void 첫날_최신순이_칸을_채우면_박스에_못_들어갈_도움이_됨_순_뒷순위는_저장하지_않는다() {
 		givenHelpful("koreana", review("h1", 10), review("h2", 20), review("h3", 30), review("h4", 40), review("h5", 50));
 		givenRecent("koreana", "*", "*", review("r3", 300), review("r2", 200), review("r1", 100));
 
 		collectJob.run();
 
-		// 창문 5 = 도움 2 + 최신 3. 도움순은 5건까지 받았지만 h3~h5 는 창문에 못 들어가 버린다
+		// 박스 5 = 도움 2 + 최신 3. 도움순은 5건까지 받았지만 h3~h5 는 박스에 못 들어가 버린다
 		assertThat(all()).containsOnlyKeys("h1", "h2", "r3", "r2", "r1");
-		assertThat(window()).hasSize(5);
+		assertThat(box()).hasSize(5);
 	}
 
 	@Test
@@ -200,9 +200,9 @@ class ReviewWindowCollectTest {
 
 		collectJob.run();
 
-		// r3 이 두 칸에 겹쳐 도움순을 3건(h1 h2 r3) 남기고, 창문은 5건이 다 찬다
+		// r3 이 두 칸에 겹쳐 도움순을 3건(h1 h2 r3) 남기고, 박스는 5건이 다 찬다
 		assertThat(all()).containsOnlyKeys("h1", "h2", "r3", "r2", "r1");
-		assertThat(window()).hasSize(5);
+		assertThat(box()).hasSize(5);
 	}
 
 	@Test
@@ -214,9 +214,9 @@ class ReviewWindowCollectTest {
 
 		collectJob.run();
 
-		// 겹친 r3·r2 를 최신순 목표(3)에 세면 창문이 4건(h1 r3 r2 r1)에서 멈춘다. 세지 않으니 r0 까지 채워 5건이 된다
-		assertThat(window()).containsExactlyInAnyOrder("h1", "r3", "r2", "r1", "r0");
-		// 최신순 목표는 도움순 수(3)로 잡아 겹침만큼 1건(rm)을 더 받는다. 창문 밖으로 저장되고 분석하지 않는다
+		// 겹친 r3·r2 를 최신순 목표(3)에 세면 박스가 4건(h1 r3 r2 r1)에서 멈춘다. 세지 않으니 r0 까지 채워 5건이 된다
+		assertThat(box()).containsExactlyInAnyOrder("h1", "r3", "r2", "r1", "r0");
+		// 최신순 목표는 도움순 수(3)로 잡아 겹침만큼 1건(rm)을 더 받는다. 박스 밖으로 저장되고 분석하지 않는다
 		assertThat(all()).containsOnlyKeys("h1", "r3", "r2", "r1", "r0", "rm");
 	}
 
@@ -229,7 +229,7 @@ class ReviewWindowCollectTest {
 		collectJob.run();
 
 		// 도움 1건뿐이라 최신순 칸 목표는 5 - 1 = 4
-		assertThat(window()).containsExactlyInAnyOrder("h1", "r4", "r3", "r2", "r1");
+		assertThat(box()).containsExactlyInAnyOrder("h1", "r4", "r3", "r2", "r1");
 		assertThat(all()).doesNotContainKey("r0");
 	}
 
@@ -264,7 +264,7 @@ class ReviewWindowCollectTest {
 	}
 
 	@Test
-	void 다시_받았는데_품질_기준에_걸린_기존_리뷰는_창문에서_뺀다() {
+	void 다시_받았는데_품질_기준에_걸린_기존_리뷰는_박스에서_뺀다() {
 		givenDay1();
 		collectJob.run();
 
@@ -275,30 +275,30 @@ class ReviewWindowCollectTest {
 
 		collectJob.run();
 
-		assertThat(window()).doesNotContain("h2").contains("h1");
+		assertThat(box()).doesNotContain("h2").contains("h1");
 		assertThat(all().get("h2").getHelpfulRank()).isNull();
 	}
 
 	@Test
-	void 순위에서_빠지면_창문을_비우고_첫_페이지가_실패한_날은_창문을_그대로_둔다() {
+	void 순위에서_빠지면_박스를_비우고_첫_페이지가_실패한_날은_박스를_그대로_둔다() {
 		givenDay1();
 		collectJob.run();
 
 		nextDay();
 		given(steamClient.fetchTopSellers(0, 3)).willThrow(new ResourceAccessException("Read timed out"));
 		collectJob.run();
-		assertThat(window()).hasSize(5);
+		assertThat(box()).hasSize(5);
 
 		nextDay();
 		givenStore(730L);
 		given(steamClient.fetchAppDetails(730L)).willReturn(read("appdetails_730_paid.json"));
 		collectJob.run();
-		assertThat(window()).isEmpty();
+		assertThat(box()).isEmpty();
 		assertThat(all()).hasSize(5);   // 리뷰는 보관 정리 전까지 남는다
 	}
 
 	@Test
-	void 순위_밖에서_돌아온_날은_첫날처럼_상한_없이_창문을_다시_채운다(CapturedOutput output) {
+	void 순위_밖에서_돌아온_날은_첫날처럼_상한_없이_박스를_다시_채운다(CapturedOutput output) {
 		givenDay1();
 		collectJob.run();
 		nextDay();
@@ -312,7 +312,7 @@ class ReviewWindowCollectTest {
 		collectJob.run();
 
 		// 상한(2)보다 많은 3건을 받고, 도움이 됨 순은 주기 전이어도 다시 받는다
-		assertThat(window()).containsExactlyInAnyOrder("h1", "h2", "r9", "r8", "r7");
+		assertThat(box()).containsExactlyInAnyOrder("h1", "h2", "r9", "r8", "r7");
 		verify(steamClient, times(2)).fetchReviews(eq(APP), eq("koreana"), eq(ReviewSort.HELPFUL), any(), anyString(),
 				anyInt());
 	}
@@ -328,8 +328,8 @@ class ReviewWindowCollectTest {
 
 		collectJob.run();
 
-		// 생략 판정 뒤 같은 응답으로 다시 걸러 창문 5건을 채운다. Steam 에는 한 번만 요청한다
-		assertThat(window()).hasSize(5).doesNotContain("w0");
+		// 생략 판정 뒤 같은 응답으로 다시 걸러 박스 5건을 채운다. Steam 에는 한 번만 요청한다
+		assertThat(box()).hasSize(5).doesNotContain("w0");
 		assertThat(all().values()).allMatch(r -> r.getPlaytimeAtReview() == null);
 		verify(steamClient, times(1)).fetchReviews(eq(APP), eq("koreana"), eq(ReviewSort.HELPFUL), any(), anyString(),
 				anyInt());
@@ -419,8 +419,8 @@ class ReviewWindowCollectTest {
 		return reviewRepository.findAll().stream().collect(Collectors.toMap(Review::getSteamReviewId, Function.identity()));
 	}
 
-	private List<String> window() {
-		return reviewRepository.findAll().stream().filter(Review::isInWindow).map(Review::getSteamReviewId).toList();
+	private List<String> box() {
+		return reviewRepository.findAll().stream().filter(Review::isInBox).map(Review::getSteamReviewId).toList();
 	}
 
 	/** 테스트 안에서 날짜를 넘길 수 있는 시계 */

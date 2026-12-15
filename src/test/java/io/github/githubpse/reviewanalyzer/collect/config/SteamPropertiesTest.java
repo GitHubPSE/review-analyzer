@@ -21,7 +21,7 @@ class SteamPropertiesTest {
 
 	@Test
 	void 도움이_됨_순_기간이_보관_기간보다_길어도_된다() {
-		// 창문 안 리뷰는 지우지 않고 보관 기간은 수집일 기준이라 두 값은 서로 묶이지 않는다
+		// 박스 안 리뷰는 지우지 않고 보관 기간은 수집일 기준이라 두 값은 서로 묶이지 않는다
 		assertThatCode(() -> review(400, 365, QUALITY)).doesNotThrowAnyException();
 	}
 
