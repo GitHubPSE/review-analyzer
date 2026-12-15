@@ -128,7 +128,18 @@ class ReviewRepositoryTest {
 				.isEqualTo(Instant.parse("2026-11-05T00:00:00Z"));
 		assertThat(reviewRepository.findNewestRecentWrittenAt(game.getId(), "english"))
 				.isEqualTo(Instant.parse("2026-11-08T00:00:00Z"));
-		assertThat(reviewRepository.countRecentFetched(game.getId(), "koreana")).isEqualTo(1);
+	}
+
+	@Test
+	void 도움이_됨_순_순위가_있는_리뷰만_고른다() {
+		Review ranked = review("ranked", "koreana", 1, Instant.parse("2026-11-10T00:00:00Z"));
+		ranked.rankInHelpful(1);
+		Review recent = review("recent", "koreana", 1, Instant.parse("2026-11-05T00:00:00Z"));
+		recent.markRecentFetched();
+		reviewRepository.saveAll(List.of(ranked, recent));
+		reviewRepository.flush();
+
+		assertThat(reviewRepository.findHelpfulRankedSteamReviewIds(game.getId())).containsExactly("ranked");
 	}
 
 	@Test

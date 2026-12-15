@@ -81,7 +81,21 @@ class AspectSummaryQueryServiceTest {
 				Map.of("gameplay", "negative", "story", "mixed", "service", "mixed"), LAST.plusSeconds(60)));
 		success(other, Map.of("gameplay", "negative"), LAST.plusSeconds(60));
 		em.flush();
+		em.createNativeQuery("UPDATE review SET in_box = true").executeUpdate();   // 점수는 박스 안 리뷰만으로 낸다
 		em.clear();
+	}
+
+	@Test
+	void 박스_밖_리뷰의_분석은_세지_않는다() {
+		success(game, Map.of("gameplay", "negative"), LAST.plusSeconds(120));   // 새로 저장한 리뷰는 박스 밖
+		em.flush();
+		em.clear();
+
+		AspectSummaryResponse summary = service.getSummary(game.getId());
+
+		assertThat(summary.analyzedReviewCount()).isEqualTo(4);
+		assertThat(summary.lastAnalyzedAt()).isEqualTo(LAST);
+		assertThat(summary.aspects().get("gameplay").mentionCount()).isEqualTo(3);
 	}
 
 	@Test

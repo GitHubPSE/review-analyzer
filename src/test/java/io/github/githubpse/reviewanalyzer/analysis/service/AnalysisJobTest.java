@@ -117,6 +117,32 @@ class AnalysisJobTest {
 	}
 
 	@Test
+	void 새_게임을_먼저_하고_그다음_새_리뷰와_수정된_리뷰를_도움순으로_받은_리뷰보다_먼저_한다() {
+		// TOP 게임은 이미 분석이 있어 새 게임이 아니다. 순위 밖 게임 B 는 분석이 0건인 새 게임
+		analyzed("A-votes-50");
+		jdbcTemplate.update("update review set recent_fetched = true where steam_review_id = 'A-votes-5'");
+
+		analysisJob.run("테스트", LATER, Integer.MAX_VALUE);
+
+		// ① B(새 게임) ② A-votes-5(최신순으로 받음) ③ A-votes-20(도움이 됨 순으로만 받음)
+		assertThat(requests).containsExactly(
+				"Review 1:\nB-votes-90\n\nReview 2:\nA-votes-5",
+				"Review 1:\nA-votes-20");
+	}
+
+	@Test
+	void Steam_에서_수정된_리뷰는_새_리뷰와_같은_순위다() {
+		analyzed("A-votes-50");
+		analyzed("B-votes-90");
+		jdbcTemplate.update("update review set steam_updated_at = written_at + interval '1 day'"
+				+ " where steam_review_id = 'A-votes-5'");
+
+		analysisJob.run("테스트", LATER, Integer.MAX_VALUE);
+
+		assertThat(requests).containsExactly("Review 1:\nA-votes-5\n\nReview 2:\nA-votes-20");
+	}
+
+	@Test
 	void 박스_밖_리뷰는_분석하지_않고_남은_수에도_세지_않는다() {
 		jdbcTemplate.update("update review set in_box = false where steam_review_id = 'A-votes-50'");
 
@@ -198,6 +224,12 @@ class AnalysisJobTest {
 
 		assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM review_analysis", Long.class)).isZero();
 		assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM review_aspect", Long.class)).isZero();
+	}
+
+	/** 이 버전으로 이미 분석한 리뷰로 만든다 */
+	private void analyzed(String steamReviewId) {
+		jdbcTemplate.update("insert into review_analysis (review_id, model_name, prompt_version, status, analyzed_at)"
+				+ " select id, 'test', 'aspect-v4', 'SUCCESS', now() from review where steam_review_id = ?", steamReviewId);
 	}
 
 	private static Review review(Game game, String content, int votesUp) {

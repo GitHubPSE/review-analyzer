@@ -102,6 +102,8 @@ analysis:
   # 한 번 실행이 이 시간을 넘으면 지금 묶음까지만 하고 멈춘다(남은 건 다음 날). 22h 이하만 허용하지만,
   # 수집·정리 시간만큼 늦게 시작하므로 다음 날 01:00 수집과 겹치지 않게 여유를 둔다(22h 근처는 쓰지 않는다)
   max-run-duration: 16h          # 운영은 ANALYSIS_MAX_RUN_DURATION(application-prod.yml)
+  # 정기 분석 한 번에 분석할 최대 리뷰 수. 채우면 멈추고 남은 건 다음 날 이어서 한다(시험 실행은 manual.max-reviews)
+  max-reviews-per-run: 10000     # 운영은 ANALYSIS_MAX_REVIEWS_PER_RUN(application-prod.yml)
   # 실패율 중단: 이번 실행의 최근 recent-reviews 건 실패율이 max-rate% 를 넘으면 멈춘다(모델·프롬프트 고장 대비).
   # 실행 전체 누적이 아니라 최근 결과로 본다. recent-reviews 건을 처리하기 전에는 판단하지 않는다
   failure-stop:

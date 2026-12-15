@@ -147,18 +147,18 @@ public class GameCollectService {
 		return new GameCollectResult(outcome, fetch.quality, fetch.pageCapped);
 	}
 
-	/** 그날 받을 리뷰를 받는다(첫날: 도움이 됨 순 → 최신순 → 박스에 못 들 도움순 버림, 평소: 최신순 → 차례면 도움이 됨 순) */
+	/** 그날 받을 리뷰를 받는다(첫날: 도움이 됨 순 → 최신순 → 박스에 못 들 리뷰 버림, 평소: 최신순 → 차례면 도움이 됨 순) */
 	private ReviewFetch fetchReviews(long appId, Long gameId, ReviewPurchaseType purchaseType, boolean firstDay,
 			boolean helpfulDue, boolean skipPlaytime, Map<String, String> pages) {
-		ReviewFetch fetch = new ReviewFetch(skipPlaytime, pages);
+		ReviewFetch fetch = new ReviewFetch(skipPlaytime, pages, reviewRepository.findRecentFetchedKeys(gameId));
 		if (firstDay) {
-			fetchHelpful(appId, gameId, purchaseType, fetch);
+			fetchHelpful(appId, purchaseType, fetch);
 			fetchRecent(appId, gameId, purchaseType, true, fetch);
-			trimHelpfulToBox(gameId, fetch);
+			trimToBox(fetch);
 		} else {
 			fetchRecent(appId, gameId, purchaseType, false, fetch);
 			if (helpfulDue) {
-				fetchHelpful(appId, gameId, purchaseType, fetch);
+				fetchHelpful(appId, purchaseType, fetch);
 			}
 		}
 		return fetch;
@@ -215,12 +215,12 @@ public class GameCollectService {
 	/**
 	 * 도움이 됨 순 칸 후보를 받는다. 목표는 박스 크기에서 최신순 칸이 차지할 수(최대 recentSlot)를 뺀 수라서,
 	 * 최신순이 모자라면 남는 자리까지 받는다. 언어 순서대로 받고, 앞 언어로 목표가 차면 다음 언어는 요청하지 않는다.
+	 * 최신순 리뷰(DB 에 있는 것과 이번에 받은 것)와 겹친 리뷰는 최신순 칸에서 이미 셌으므로 목표에 세지 않는다.
 	 */
-	private void fetchHelpful(long appId, Long gameId, ReviewPurchaseType purchaseType, ReviewFetch fetch) {
-		long recentCount = reviewConfig.languages().stream()
-				.mapToLong(language -> reviewRepository.countRecentFetched(gameId, language)).sum()
-				+ fetch.recent.passed.size();
-		int target = reviewConfig.boxSize() - (int) Math.min(recentCount, reviewConfig.recentSlot());
+	private void fetchHelpful(long appId, ReviewPurchaseType purchaseType, ReviewFetch fetch) {
+		Set<String> recentIds = new HashSet<>(fetch.recent.passedIds);
+		fetch.storedRecent.forEach(stored -> recentIds.add(stored.steamReviewId()));
+		int target = reviewConfig.boxSize() - Math.min(recentIds.size(), reviewConfig.recentSlot());
 		fetch.helpfulFetched = true;
 		int counted = 0;
 		for (String language : reviewConfig.languages()) {
@@ -229,7 +229,7 @@ public class GameCollectService {
 				break;
 			}
 			PageResult result = fetchPages(appId, language, ReviewSort.HELPFUL, purchaseType, need, null, fetch,
-					fetch.helpful, fetch.recent);
+					fetch.helpful, recentIds);
 			fetch.helpfulReceived += result.received();
 			counted += result.passed();
 		}
@@ -237,15 +237,16 @@ public class GameCollectService {
 
 	/**
 	 * 첫날은 최신순이 모자랄 때를 대비해 도움이 됨 순을 박스 크기까지 받는다. 최신순을 받은 뒤 박스를 미리 계산해 보고,
-	 * 박스에 들어가지 못하는 도움이 됨 순 뒷순위는 저장하지 않고 버린다(목표를 넘은 통과분은 버린다는 원칙).
+	 * 박스에 들어가지 못하는 새 리뷰는 정렬과 상관없이 저장하지 않고 버린다(목표를 넘은 통과분은 버린다는 원칙).
+	 * 겹친 리뷰는 목표에 세지 않고 받으므로 최신순도 칸보다 많이 모일 수 있다.
 	 * 미리 계산에는 이번에 받은 두 정렬과 DB 에 이미 있는 최신순 리뷰(돌아온 게임)를 쓰고, 이번에 품질 기준에 걸린 리뷰는 뺀다.
 	 */
-	private void trimHelpfulToBox(Long gameId, ReviewFetch fetch) {
+	private void trimToBox(ReviewFetch fetch) {
 		Set<String> rejectedIds = new HashSet<>();
 		fetch.rejected.forEach(item -> rejectedIds.add(item.steamReviewId()));
 		Map<String, Long> keys = new HashMap<>();
 		Map<String, BoxCandidate> candidates = new LinkedHashMap<>();
-		for (RecentReviewKey stored : reviewRepository.findRecentFetchedKeys(gameId)) {
+		for (RecentReviewKey stored : fetch.storedRecent) {
 			if (!rejectedIds.contains(stored.steamReviewId())) {
 				long key = keys.computeIfAbsent(stored.steamReviewId(), id -> (long) keys.size());
 				candidates.put(stored.steamReviewId(),
@@ -266,21 +267,27 @@ public class GameCollectService {
 		Set<Long> box = ReviewBoxCalculator.select(List.copyOf(candidates.values()), reviewConfig.languages(),
 				reviewConfig.helpfulSlot(), reviewConfig.recentSlot());
 		fetch.helpful.passed.removeIf(item -> !box.contains(keys.get(item.steamReviewId())));
+		fetch.recent.passed.removeIf(item -> !box.contains(keys.get(item.steamReviewId())));
 	}
 
 	/**
 	 * 최신순 칸 후보를 받는다. 언어마다 최신순 기준 시각(최신순으로 받은 가장 최근 리뷰의 작성 시각)보다 오래된 리뷰를 만나면 멈춘다.
 	 * 앞 언어부터 받고, 앞 언어로 최신순 칸이 차 있으면 다음 언어는 요청하지 않는다(그 언어의 기준 시각도 그대로).
 	 * 이미 있는 게임은 하루 상한(언어 합계)까지만 받고, 건너뛴 리뷰는 다시 받지 않는다. 첫날은 상한 없이 칸까지 받는다.
+	 * 도움이 됨 순 리뷰(이번에 받았으면 그것, 아니면 DB 의 순위)와 겹친 리뷰는 도움이 됨 순 칸에서 이미 셌으므로
+	 * 가진 수와 목표 어디에도 세지 않는다.
 	 */
 	private void fetchRecent(long appId, Long gameId, ReviewPurchaseType purchaseType, boolean firstDay,
 			ReviewFetch fetch) {
-		long helpfulCount = fetch.helpfulFetched ? fetch.helpful.passed.size() : reviewRepository.countHelpfulRanked(gameId);
-		int slot = reviewConfig.boxSize() - (int) Math.min(helpfulCount, reviewConfig.helpfulSlot());
+		Set<String> helpfulIds = fetch.helpfulFetched ? fetch.helpful.passedIds
+				: new HashSet<>(reviewRepository.findHelpfulRankedSteamReviewIds(gameId));
+		int slot = reviewConfig.boxSize() - Math.min(helpfulIds.size(), reviewConfig.helpfulSlot());
 		int capLeft = firstDay ? Integer.MAX_VALUE : reviewConfig.recentDailyCap();
 		long earlierLanguages = 0;
 		for (String language : reviewConfig.languages()) {
-			long have = reviewRepository.countRecentFetched(gameId, language);
+			long have = fetch.storedRecent.stream()
+					.filter(stored -> stored.language().equals(language) && !helpfulIds.contains(stored.steamReviewId()))
+					.count();
 			long need = slot - earlierLanguages;
 			if (need <= 0 || capLeft <= 0) {
 				fetch.recentStops.put(language, RecentStop.NOT_FETCHED);
@@ -289,7 +296,7 @@ public class GameCollectService {
 			int limit = (int) Math.min(capLeft, need);
 			Instant stopBefore = reviewRepository.findNewestRecentWrittenAt(gameId, language);
 			PageResult result = fetchPages(appId, language, ReviewSort.RECENT, purchaseType, limit, stopBefore, fetch,
-					fetch.recent, fetch.helpful);
+					fetch.recent, helpfulIds);
 			RecentStop stop = result.stop() == PageStop.LIMIT
 					? (limit < need ? RecentStop.DAILY_CAP : RecentStop.SLOT_FULL)
 					: RecentStop.of(result.stop());
@@ -306,7 +313,7 @@ public class GameCollectService {
 
 	/**
 	 * 한 정렬·언어의 리뷰를 페이지(100건)씩 받아 품질 기준으로 거르고, 통과한 리뷰를 lane 에 limit 건까지 더한다.
-	 * 다른 정렬(other)에서 이미 통과한 리뷰는 두 칸에 겹쳐 박스에서 한 번만 세므로, lane 에 더하되 limit 에는 세지 않는다
+	 * 다른 칸에서 이미 센 리뷰(otherSlotIds)는 두 칸에 겹쳐 박스에서 한 번만 세므로, lane 에 더하되 limit 에는 세지 않는다
 	 * (겹친 만큼 다른 리뷰를 더 받아 빈자리를 채운다).
 	 * 받은 리뷰는 모두 품질 통계에 세고, 걸린 리뷰는 fetch.rejected 에 모은다.
 	 * 페이지를 넘기는 사이 순서가 바뀌어 같은 리뷰가 다시 오면 처음 것만 센다(seen).
@@ -316,7 +323,7 @@ public class GameCollectService {
 	 * @param stopBefore 이 시각보다 오래된(작성 시각 &lt; stopBefore) 리뷰를 만나면 멈춘다. null 이면 보지 않는다
 	 */
 	private PageResult fetchPages(long appId, String language, ReviewSort sort, ReviewPurchaseType purchaseType,
-			int limit, Instant stopBefore, ReviewFetch fetch, Lane lane, Lane other) {
+			int limit, Instant stopBefore, ReviewFetch fetch, Lane lane, Set<String> otherSlotIds) {
 		int maxPages = reviewConfig.maxPagesPerLanguage();
 		int passed = 0;
 		int received = 0;
@@ -346,7 +353,7 @@ public class GameCollectService {
 				fetch.quality.count(reason);
 				if (reason.isPresent()) {
 					fetch.rejected.add(review);
-				} else if (other.passedIds.contains(review.steamReviewId())) {
+				} else if (otherSlotIds.contains(review.steamReviewId())) {
 					lane.add(review);
 				} else if (passed < limit) {
 					lane.add(review);
@@ -415,6 +422,8 @@ public class GameCollectService {
 		final boolean skipPlaytime;
 		/** 받은 응답(정렬|언어|구매기준|커서 → 본문). 다시 거를 때 같은 응답을 쓴다 */
 		final Map<String, String> pages;
+		/** DB 에 이미 있는 최신순 리뷰(받기 전에 한 번 읽는다) */
+		final List<RecentReviewKey> storedRecent;
 		/** 최종 결과에서만 남길 로그(다시 거르면 처음 것은 버린다) */
 		final List<Runnable> deferredLogs = new ArrayList<>();
 		final ReviewQualityStats quality = new ReviewQualityStats();
@@ -426,9 +435,10 @@ public class GameCollectService {
 		int helpfulReceived;
 		boolean pageCapped;
 
-		ReviewFetch(boolean skipPlaytime, Map<String, String> pages) {
+		ReviewFetch(boolean skipPlaytime, Map<String, String> pages, List<RecentReviewKey> storedRecent) {
 			this.skipPlaytime = skipPlaytime;
 			this.pages = pages;
+			this.storedRecent = storedRecent;
 		}
 
 		/** 로그용: "koreana:가진리뷰,english:안받음" */

@@ -20,6 +20,7 @@ analysis:
   # 앱 컨테이너에서 호스트의 Ollama(127.0.0.1:11434)로 접근한다
   base-url: ${OLLAMA_BASE_URL:http://host.docker.internal:11434}
   max-run-duration: ${ANALYSIS_MAX_RUN_DURATION:16h}
+  max-reviews-per-run: ${ANALYSIS_MAX_REVIEWS_PER_RUN:10000}
 
 app:
   cors:
