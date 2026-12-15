@@ -21,6 +21,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  * @param maxRunDuration 한 번 실행의 안전 상한. 남은 리뷰가 있어도 이 시간이 지나면 새 요청을 보내지 않는다.
  *                       분석은 수집 스케줄러 스레드에서 돌아서, 다음 날 01:00 을 넘기면 그날 수집이 건너뛰어진다.
  *                       최대 22시간은 수집·정리가 2시간 안에 끝난다는 가정이라 기본 16시간처럼 여유를 둔다
+ * @param maxReviewsPerRun 정기 분석 한 번에 분석할 최대 리뷰 수. 넘으면 다음 날 이어서 한다(시험 실행은 manual 을 따른다)
  * @param failureStop    실행 중 실패율이 높으면 멈추는 기준(모델·프롬프트가 망가졌을 때 실패만 쌓이지 않게)
  * @param manual         시험 실행(분석만 한 번)
  * @param oldVersions    예전 프롬프트 버전 분석 삭제. 기본은 꺼짐
@@ -39,6 +40,7 @@ public record AnalysisProperties(
 		int batchMaxChars,
 		int reviewMaxChars,
 		Duration maxRunDuration,
+		int maxReviewsPerRun,
 		FailureStop failureStop,
 		Manual manual,
 		OldVersions oldVersions) {
@@ -58,6 +60,7 @@ public record AnalysisProperties(
 		require(maxRunDuration != null && maxRunDuration.isPositive()
 				&& maxRunDuration.compareTo(MAX_RUN_DURATION_LIMIT) <= 0,
 				"analysis.max-run-duration 는 0보다 크고 22시간 이하여야 합니다(다음 날 01:00 수집과 겹치지 않게): " + maxRunDuration);
+		require(maxReviewsPerRun >= 1, "analysis.max-reviews-per-run 는 1 이상이어야 합니다: " + maxReviewsPerRun);
 		failureStop = failureStop == null ? new FailureStop(200, 20) : failureStop;
 		manual = manual == null ? new Manual(false, 100) : manual;
 		oldVersions = oldVersions == null ? new OldVersions(false, false, 5) : oldVersions;

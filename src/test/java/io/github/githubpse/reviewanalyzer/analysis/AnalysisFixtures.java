@@ -27,7 +27,7 @@ public final class AnalysisFixtures {
 			AnalysisProperties.OldVersions oldVersions) {
 		return new AnalysisProperties(enabled, "http://ollama.example", "qwen3.5:27b", "aspect-v4",
 				Duration.ofSeconds(1), Duration.ofMinutes(5), 16384, "30m", batchSize, batchMaxChars, reviewMaxChars,
-				maxRunDuration, failureStop, null, oldVersions);
+				maxRunDuration, 10_000, failureStop, null, oldVersions);
 	}
 
 	/** Ollama /api/chat 응답. content 는 모델이 낸 JSON 문자열 */

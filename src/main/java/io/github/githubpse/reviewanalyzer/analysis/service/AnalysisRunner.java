@@ -3,6 +3,7 @@ package io.github.githubpse.reviewanalyzer.analysis.service;
 import io.github.githubpse.reviewanalyzer.analysis.config.AnalysisProperties;
 import java.time.Clock;
 import java.time.Instant;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
 /**
@@ -10,11 +11,12 @@ import org.springframework.stereotype.Component;
  *
  * <ul>
  *   <li>정기 분석: 수집·정리가 끝나면 이어서 시작하고, 남은 리뷰가 없을 때까지 돈다.
- *       한 번 실행이 max-run-duration 을 넘으면 지금 묶음까지만 하고 멈추고, 남은 건 다음 날 이어서 한다.</li>
+ *       한 번 실행이 max-run-duration 을 넘거나 max-reviews-per-run 건을 채우면 멈추고, 남은 건 다음 날 이어서 한다.</li>
  *   <li>시험 실행: enabled 를 보지 않고 manual.max-reviews 건까지만 분석한다. 상한은 같다.</li>
  * </ul>
  * 동시에 하나만 돈다(다른 컨테이너의 실행도 포함). 겹치면 나중 것은 건너뛴다.
  */
+@Slf4j
 @Component
 public class AnalysisRunner {
 
@@ -33,7 +35,11 @@ public class AnalysisRunner {
 		if (!properties.enabled()) {
 			return;
 		}
-		analysisJob.run("수집 뒤", deadline(), Integer.MAX_VALUE);
+		AnalysisJob.Result result = analysisJob.run("수집 뒤", deadline(), properties.maxReviewsPerRun());
+		if (result.stopReason() == AnalysisJob.StopReason.LIMIT) {
+			log.info("[analysis] 실행 상한 도달 상한={}건 남음={}건 (다음 실행에서 이어서)",
+					properties.maxReviewsPerRun(), result.remaining());
+		}
 	}
 
 	/** 예전 프롬프트 버전 분석 삭제(수동). analysis.enabled 와 상관없이 돈다 */

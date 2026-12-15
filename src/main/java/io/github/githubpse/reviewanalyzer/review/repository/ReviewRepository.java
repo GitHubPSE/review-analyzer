@@ -91,7 +91,7 @@ public interface ReviewRepository extends JpaRepository<Review, Long> {
 	/** 게임에 저장된 리뷰 중 작성 시점 플레이 시간이 없는 수(플레이 시간 검사를 생략했던 게임) */
 	long countByGameIdAndPlaytimeAtReviewIsNull(Long gameId);
 
-	/** 게임에서 최신순으로 받은 리뷰(첫날 박스를 미리 계산할 때 이번에 받은 리뷰와 합친다) */
+	/** 게임에서 최신순으로 받은 리뷰(칸별 수를 셀 때와 첫날 박스를 미리 계산할 때 이번에 받은 리뷰와 합친다) */
 	@Query("""
 			select new io.github.githubpse.reviewanalyzer.review.dto.RecentReviewKey(r.steamReviewId, r.language, r.writtenAt)
 			from Review r where r.game.id = :gameId and r.recentFetched = true
@@ -102,13 +102,9 @@ public interface ReviewRepository extends JpaRepository<Review, Long> {
 	@Query("select max(r.writtenAt) from Review r where r.game.id = :gameId and r.language = :language and r.recentFetched = true")
 	Instant findNewestRecentWrittenAt(@Param("gameId") Long gameId, @Param("language") String language);
 
-	/** 언어별 최신순으로 받은 리뷰 수(최신순 칸이 그 언어까지로 차 있는지 판단) */
-	@Query("select count(r) from Review r where r.game.id = :gameId and r.language = :language and r.recentFetched = true")
-	long countRecentFetched(@Param("gameId") Long gameId, @Param("language") String language);
-
-	/** 도움이 됨 순 순위가 있는 리뷰 수(도움이 됨 순 칸 후보 수) */
-	@Query("select count(r) from Review r where r.game.id = :gameId and r.helpfulRank is not null")
-	long countHelpfulRanked(@Param("gameId") Long gameId);
+	/** 도움이 됨 순 순위가 있는 리뷰(도움이 됨 순 칸 후보). 최신순을 받을 때 두 칸에 겹친 리뷰를 한 번만 세려고 쓴다 */
+	@Query("select r.steamReviewId from Review r where r.game.id = :gameId and r.helpfulRank is not null")
+	List<String> findHelpfulRankedSteamReviewIds(@Param("gameId") Long gameId);
 
 	/** 게임·언어별 리뷰 수 중 최댓값. 게임당 상한이 필요해지는지 보려고 정리 로그에 남긴다. */
 	@Query(value = """

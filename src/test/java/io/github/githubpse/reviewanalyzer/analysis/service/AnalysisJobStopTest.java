@@ -45,7 +45,7 @@ class AnalysisJobStopTest {
 		// 묶음 2건, 기준 4건·20%: 두 번째 묶음 뒤 4건 중 4건 실패로 멈춘다(남은 리뷰는 계속 있음)
 		List<PendingReview> pending = List.of(review(1, "a"), review(2, "b"), review(3, "c"), review(4, "d"),
 				review(5, "e"), review(6, "f"));
-		given(repository.findPending(anyString(), anyInt())).willReturn(pending);
+		given(repository.findPending(anyString(), any(), anyInt())).willReturn(pending);
 		given(repository.countPending(anyString())).willReturn(100L);
 		given(analyzer.analyze(anyList(), any())).willAnswer(invocation -> failed(invocation.<List<?>>getArgument(0).size()));
 
@@ -59,7 +59,7 @@ class AnalysisJobStopTest {
 	@Test
 	void 성공이_많이_쌓인_뒤에도_최근_실패율이_기준을_넘으면_멈춘다() {
 		// 최근 4건·40%: 성공 6건 뒤 실패 2건이면 누적 25%(8건 중 2건)지만 최근 4건 중 50%라 멈춘다
-		given(repository.findPending(anyString(), anyInt())).willReturn(List.of(review(1, "a"), review(2, "b")));
+		given(repository.findPending(anyString(), any(), anyInt())).willReturn(List.of(review(1, "a"), review(2, "b")));
 		given(repository.countPending(anyString())).willReturn(100L);
 		AtomicInteger batches = new AtomicInteger();
 		given(analyzer.analyze(anyList(), any())).willAnswer(invocation ->
@@ -74,7 +74,7 @@ class AnalysisJobStopTest {
 
 	@Test
 	void 실패율로_멈추면_예전_버전_자동_삭제를_하지_않는다() {
-		given(repository.findPending(anyString(), anyInt())).willReturn(List.of(review(1, "a"), review(2, "b")));
+		given(repository.findPending(anyString(), any(), anyInt())).willReturn(List.of(review(1, "a"), review(2, "b")));
 		given(analyzer.analyze(anyList(), any())).willAnswer(invocation -> failed(invocation.<List<?>>getArgument(0).size()));
 		AnalysisProperties properties = AnalysisFixtures.properties(true, 2, 10000, 3000, MAX_RUN,
 				new AnalysisProperties.FailureStop(2, 20), new AnalysisProperties.OldVersions(true, false, 5));
@@ -104,7 +104,7 @@ class AnalysisJobStopTest {
 		AnalysisLock lock = mock(AnalysisLock.class);
 		AnalysisLock.Held held = mock(AnalysisLock.Held.class);
 		given(lock.tryAcquire()).willReturn(Optional.of(held));
-		given(repository.findPending(anyString(), anyInt())).willReturn(List.of());
+		given(repository.findPending(anyString(), any(), anyInt())).willReturn(List.of());
 
 		job(null, lock).run("수집 뒤", DEADLINE, Integer.MAX_VALUE);
 

@@ -1,6 +1,7 @@
 package io.github.githubpse.reviewanalyzer.analysis.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.BDDMockito.given;
@@ -56,7 +57,7 @@ class AnalysisJobOldVersionTest {
 	private AnalysisJob job(boolean autoDelete) {
 		AnalysisProperties properties = AnalysisFixtures.properties(true, 20, 10000, 3000, AnalysisFixtures.MAX_RUN,
 				null, new AnalysisProperties.OldVersions(autoDelete, false, 5));
-		given(repository.findPending(anyString(), anyInt())).willReturn(List.of());   // 분석할 리뷰 없음 → 바로 완료
+		given(repository.findPending(anyString(), any(), anyInt())).willReturn(List.of());   // 분석할 리뷰 없음 → 바로 완료
 		return new AnalysisJob(repository, mock(ReviewBatchAnalyzer.class), new AspectPrompt(properties), cleaner,
 				properties, AnalysisJobStopTest.freeLock());
 	}

@@ -97,9 +97,11 @@ public class AnalysisJob {
 		Map<String, Integer> ignoredMixed = new TreeMap<>();
 		RecentOutcomes recent = new RecentOutcomes(properties.failureStop().recentReviews());
 		StopReason stop = StopReason.DONE;
+		// 새 게임은 실행을 시작할 때 정한다(첫 묶음을 분석한 뒤에도 그 게임을 먼저 채우게)
+		Long[] newGameIds = analysisRepository.findGamesWithoutAnalysis(version).toArray(Long[]::new);
 		loop:
 		while (succeeded + failed < maxReviews) {
-			List<PendingReview> pending = analysisRepository.findPending(version,
+			List<PendingReview> pending = analysisRepository.findPending(version, newGameIds,
 					Math.min(FETCH_SIZE, maxReviews - succeeded - failed));
 			if (pending.isEmpty()) {
 				break;

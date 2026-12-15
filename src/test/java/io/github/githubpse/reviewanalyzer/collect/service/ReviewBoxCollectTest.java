@@ -216,8 +216,58 @@ class ReviewBoxCollectTest {
 
 		// 겹친 r3·r2 를 최신순 목표(3)에 세면 박스가 4건(h1 r3 r2 r1)에서 멈춘다. 세지 않으니 r0 까지 채워 5건이 된다
 		assertThat(box()).containsExactlyInAnyOrder("h1", "r3", "r2", "r1", "r0");
-		// 최신순 목표는 도움순 수(3)로 잡아 겹침만큼 1건(rm)을 더 받는다. 박스 밖으로 저장되고 분석하지 않는다
-		assertThat(all()).containsOnlyKeys("h1", "r3", "r2", "r1", "r0", "rm");
+		// 최신순 목표는 도움순 수(3)로 잡아 겹침만큼 1건(rm)을 더 받지만, 박스 밖이라 저장하지 않는다
+		assertThat(all()).containsOnlyKeys("h1", "r3", "r2", "r1", "r0");
+	}
+
+	@Test
+	void 첫날_박스에_못_드는_최신순_리뷰도_저장하지_않는다() {
+		// 도움순 5건 중 r3·r2 가 최신순에도 나와 최신순 목록이 목표(3)보다 많은 5건이 된다
+		givenHelpful("koreana", review("h1", 10), review("r3", 300), review("r2", 200), review("h4", 40), review("h5", 50));
+		givenRecent("koreana", "*", "*", review("r3", 300), review("r2", 200), review("r1", 100), review("r0", 50),
+				review("rm", 40));
+
+		collectJob.run();
+
+		// 박스 5 = 도움 h1 r3 + 최신 r3 r2 r1 + 남는 자리 h4. r0·rm 은 박스 밖이라 저장하지 않는다
+		assertThat(box()).containsExactlyInAnyOrder("h1", "r3", "r2", "r1", "h4");
+		assertThat(all()).containsOnlyKeys("h1", "r3", "r2", "r1", "h4");
+	}
+
+	@Test
+	void DB에_있는_도움순과_겹친_최신순은_한국어_칸에_세지_않아_영어로_채운다(CapturedOutput output) {
+		// 첫날: r3 은 도움순·최신순 둘 다. 영어 리뷰는 아직 없어 박스는 3건(h1 r3 r2)
+		givenHelpful("koreana", review("h1", 10), review("r3", 300));
+		givenRecent("koreana", "*", "*", review("r3", 300), review("r2", 200));
+		collectJob.run();
+		assertThat(box()).containsExactlyInAnyOrder("h1", "r3", "r2");
+
+		// 둘째 날: 한국어 새 리뷰 r5 1건, 영어 리뷰가 생겼다
+		nextDay();
+		givenRecent("koreana", "*", "*", review("r5", 500), review("r2", 200));
+		givenRecent("english", "*", "*", englishReview("e1", 250), englishReview("e2", 240), englishReview("e3", 230));
+
+		collectJob.run();
+
+		// 최신순 칸 3 중 한국어는 겹침 r3 을 빼면 r5 r2 두 건이라 영어 1건을 받는다
+		assertThat(box()).containsExactlyInAnyOrder("h1", "r3", "r5", "r2", "e1");
+		assertThat(output).contains("최신순멈춤=koreana:가진리뷰,english:칸참");
+	}
+
+	@Test
+	void DB에_있는_최신순과_겹친_도움순은_도움순_목표에_세지_않는다() {
+		givenDay1();
+		collectJob.run();
+
+		// 8일 뒤 도움이 됨 순 차례: r3 이 도움순 2위로 올라왔다. 새 최신순 리뷰는 없다
+		CLOCK.now = DAY1.plus(Duration.ofDays(8));
+		givenHelpful("koreana", review("h1", 10), review("r3", 300), review("h2", 20), review("h3", 30));
+		givenRecent("koreana", "*", "*", review("r2", 200));
+
+		collectJob.run();
+
+		// r3 은 이미 최신순 칸에 있어 도움순 목표(2)에 세지 않고 h2 까지 받는다
+		assertThat(box()).containsExactlyInAnyOrder("h1", "r3", "h2", "r2", "r1");
 	}
 
 	@Test
