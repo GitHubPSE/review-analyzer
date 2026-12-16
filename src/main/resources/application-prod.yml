@@ -27,6 +27,11 @@ app:
     # 웹 화면 출처. .env.prod 의 APP_CORS_ALLOWED_ORIGINS(쉼표로 여러 개)
     allowed-origins: ${APP_CORS_ALLOWED_ORIGINS:}
 
+logging:
+  level:
+    # 묶음(batch-size 건)마다 찍는 분석 줄은 DEBUG 다. 다시 보려면 .env.prod 의 ANALYSIS_BATCH_LOG_LEVEL=debug
+    io.github.githubpse.reviewanalyzer.analysis.service.AnalysisJob: ${ANALYSIS_BATCH_LOG_LEVEL:info}
+
 management:
   endpoint:
     health:

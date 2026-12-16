@@ -268,7 +268,8 @@ class CollectJobTest {
 	// ---- 무료 게임 ----
 
 	@Test
-	void 순위_안_무료_게임은_리뷰까지_받고_순위를_기록하지만_유료_자리는_세지_않는다() {
+	@ExtendWith(OutputCaptureExtension.class)
+	void 순위_안_무료_게임은_리뷰까지_받고_순위를_기록하지만_유료_자리는_세지_않는다(CapturedOutput output) {
 		givenStore(730L, 1245620L);
 		givenCs2Free();
 		givenEldenRing();
@@ -284,6 +285,9 @@ class CollectJobTest {
 		verify(steamClient).fetchReviews(eq(730L), eq("koreana"), eq(ReviewSort.HELPFUL), any(), anyString(), anyInt());
 		verify(steamClient).fetchReviewSummary(eq(730L), any());
 		assertThat(rankOf(1245620L)).isEqualTo(2);
+		// 진행률: 무료 게임은 무료 수만 늘고 유료 목표 숫자는 그대로다
+		assertThat(output).contains("[collect] [유료 0/2 · 무료 1] 성공 appId=730 ")
+				.contains("[collect] [유료 1/2 · 무료 1] 성공 appId=1245620 ");
 	}
 
 	@Test
@@ -593,7 +597,8 @@ class CollectJobTest {
 	}
 
 	@Test
-	void 수집에_실패한_게임도_자리를_차지해서_다음_순위를_끌어오지_않는다() {
+	@ExtendWith(OutputCaptureExtension.class)
+	void 수집에_실패한_게임도_자리를_차지해서_다음_순위를_끌어오지_않는다(CapturedOutput output) {
 		givenStore(1245620L, 730L, 570L);
 		given(steamClient.fetchAppDetails(1245620L)).willThrow(new ResourceAccessException("Read timed out"));
 		givenCs2();
@@ -604,6 +609,8 @@ class CollectJobTest {
 		assertThat(rankOf(1245620L)).isEqualTo(1);
 		assertThat(rankOf(730L)).isEqualTo(2);
 		verify(steamClient, never()).fetchAppDetails(570L);
+		assertThat(output).contains("[collect] [유료 1/2 · 무료 0] 실패 appId=1245620 ")
+				.contains("[collect] [유료 2/2 · 무료 0] 성공 appId=730 ");
 	}
 
 	@Test
@@ -874,7 +881,7 @@ class CollectJobTest {
 		verify(steamClient, never()).fetchReviews(eq(1245620L), eq("koreana"), any(), any(), eq("c2"), anyInt());
 		// 받은 수(분모)에는 버린 통과분도 들어간다: 받음 6, 제외 1
 		String stats = "받음=6 품질제외=1(17%) 플레이없음=0(0%) 플레이짧음=1(17%) 글자수=0(0%) 반복=0(0%)";
-		assertThat(output).contains("[collect] 성공 appId=1245620").contains(stats + " 페이지상한=false");
+		assertThat(output).contains("[collect] [유료 1/2 · 무료 0] 성공 appId=1245620").contains(stats + " 페이지상한=false");
 		assertThat(output).contains("[collect] 완료").contains("리뷰 " + stats + " 페이지상한=0개");
 		assertThat(output).doesNotContain("페이지 상한 도달");
 	}

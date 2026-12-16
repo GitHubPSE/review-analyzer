@@ -108,9 +108,8 @@ public class CollectJob {
 				ranking.fromStore() ? "상점 순위" : "마지막 순위", ranking.ranks().size(), maxRank);
 
 		List<RankedGame> selected = new ArrayList<>();
-		int paid = 0;
 		for (StoreRank rank : ranking.ranks()) {
-			if (paid >= topGames || interrupted()) {
+			if (top.paidSlots >= topGames || interrupted()) {
 				break;
 			}
 			// 번호는 수집 결과를 보고 순위를 기록할 게임에만 준다. 받게 될 번호로 무료 허용 여부를 미리 정한다
@@ -118,15 +117,12 @@ public class CollectJob {
 			if (slot != Slot.NONE) {
 				selected.add(new RankedGame(slot.gameId, selected.size() + 1));
 			}
-			if (slot.paid) {
-				paid++;
-			}
 		}
 		if (Thread.currentThread().isInterrupted()) {
 			return;   // 중간에 멈춘 결과로 순위를 덮지 않는다
 		}
-		if (paid < topGames) {
-			log.warn("[collect] 상점 순위 {}번째 줄 안에서 유료 게임을 {}개만 찾음 (목표 {}개)", maxRank, paid, topGames);
+		if (top.paidSlots < topGames) {
+			log.warn("[collect] 상점 순위 {}번째 줄 안에서 유료 게임을 {}개만 찾음 (목표 {}개)", maxRank, top.paidSlots, topGames);
 		}
 		if (ranking.fromStore()) {
 			writer.updateStoreRanks(selected, clock.instant());
@@ -134,7 +130,8 @@ public class CollectJob {
 	}
 
 	/**
-	 * 순위 한 줄 수집. 순위를 기록할 게임이면 그 id 와 유료 자리 여부를 돌려준다.
+	 * 순위 한 줄 수집. 순위를 기록할 게임이면 자리(유료·무료)를 세고 그 id 를 돌려준다.
+	 * 성공·실패 줄 앞에는 이 게임까지 센 진행률을 붙인다.
 	 *
 	 * @param nextRank 이 게임이 순위를 기록하면 받게 될 번호(게임만 센 번호)
 	 */
@@ -155,9 +152,9 @@ public class CollectJob {
 		}
 		Game target = game;
 		boolean knownFree = Boolean.TRUE.equals(target.getFree());
-		GameCollectResult result = collectSafely(target, top, () -> gameCollectService.collect(target, freeAllowed));
+		GameCollectResult result = collectSafely(target, top, knownFree, () -> gameCollectService.collect(target, freeAllowed));
 		if (result == null) {
-			return new Slot(target.getId(), !knownFree);   // 실패: 자리를 차지한다
+			return new Slot(target.getId());   // 실패: 자리를 차지한다(collectSafely 가 이미 셌다)
 		}
 		CollectOutcome outcome = result.outcome();
 		if (outcome == CollectOutcome.COLLECTED_NO_REVIEWS || outcome == CollectOutcome.COLLECTED_FREE_NO_REVIEWS) {
@@ -168,13 +165,27 @@ public class CollectJob {
 			top.pageCapped++;
 		}
 		return switch (outcome) {
-			case COLLECTED, COLLECTED_NO_REVIEWS -> new Slot(target.getId(), true);
+			case COLLECTED, COLLECTED_NO_REVIEWS -> {
+				log.info("[collect] {} 성공 {}", takeSlot(top, true), result.detail());
+				yield new Slot(target.getId());
+			}
 			case COLLECTED_FREE, COLLECTED_FREE_NO_REVIEWS -> {
 				top.free++;
-				yield new Slot(target.getId(), false);
+				log.info("[collect] {} 성공 {}", takeSlot(top, false), result.detail());
+				yield new Slot(target.getId());
 			}
 			default -> Slot.NONE;
 		};
+	}
+
+	/** 자리 하나를 세고 진행률을 돌려준다. 예: [유료 37/100 · 무료 12] */
+	private String takeSlot(Counter top, boolean paid) {
+		if (paid) {
+			top.paidSlots++;
+		} else {
+			top.freeSlots++;
+		}
+		return "[유료 %d/%d · 무료 %d]".formatted(top.paidSlots, topGames, top.freeSlots);
 	}
 
 	/** 상점 순위를 받는다. 한 페이지라도 실패하면 마지막으로 기록된 순위(DB)를 쓴다. 차단이면 멈춘다. */
@@ -229,7 +240,8 @@ public class CollectJob {
 		return page.rowCount() < pageSize || (page.totalCount() != null && nextStart >= page.totalCount());
 	}
 
-	private GameCollectResult collectSafely(Game game, Counter counter, CollectTask task) {
+	/** 실패하면 자리를 세고(무료로 알려진 게임이 아니면 유료 자리) 진행률을 붙여 로그를 남긴 뒤 null 을 돌려준다 */
+	private GameCollectResult collectSafely(Game game, Counter counter, boolean knownFree, CollectTask task) {
 		try {
 			GameCollectResult result = task.run();
 			CollectOutcome outcome = result.outcome();
@@ -250,10 +262,11 @@ public class CollectJob {
 			throw e;
 		} catch (SteamResponseException e) {
 			counter.failed++;
-			log.warn("[collect] 건너뜀 appId={} 사유=응답 형식 이상: {}", game.getSteamAppId(), e.getMessage());
+			log.warn("[collect] {} 건너뜀 appId={} 사유=응답 형식 이상: {}", takeSlot(counter, !knownFree),
+					game.getSteamAppId(), e.getMessage());
 		} catch (Exception e) {
 			counter.failed++;
-			log.warn("[collect] 실패 appId={} 사유={}: {}",
+			log.warn("[collect] {} 실패 appId={} 사유={}: {}", takeSlot(counter, !knownFree),
 					game.getSteamAppId(), e.getClass().getSimpleName(), e.getMessage(), e);
 		}
 		return null;
@@ -280,11 +293,14 @@ public class CollectJob {
 		final ReviewQualityStats quality = new ReviewQualityStats();
 		int skipped;
 		int failed;
+		/** 순위 자리를 차지한 게임 수(실패 포함). 유료 자리가 top-games 개 차면 멈춘다 */
+		int paidSlots;
+		int freeSlots;
 	}
 
-	/** 순위를 기록할 게임(gameId)과 유료 자리를 차지하는지(paid). NONE 이면 기록하지 않는다 */
-	private record Slot(Long gameId, boolean paid) {
-		static final Slot NONE = new Slot(null, false);
+	/** 순위를 기록할 게임(gameId). NONE 이면 기록하지 않는다 */
+	private record Slot(Long gameId) {
+		static final Slot NONE = new Slot(null);
 	}
 
 	/** fromStore 가 false 면 상점 순위를 받지 못해 마지막으로 기록된 순위(DB)로 대신한 것이다 */
