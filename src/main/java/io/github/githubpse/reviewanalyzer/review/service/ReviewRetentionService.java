@@ -2,6 +2,7 @@ package io.github.githubpse.reviewanalyzer.review.service;
 
 import io.github.githubpse.reviewanalyzer.collect.config.SteamProperties;
 import io.github.githubpse.reviewanalyzer.review.repository.ReviewRepository;
+import io.github.githubpse.reviewanalyzer.global.common.LogTimes;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -35,7 +36,7 @@ public class ReviewRetentionService {
 		int deleted = reviewRepository.deleteOutOfBoxCollectedBefore(cutoff);
 		long maxPerGame = reviewRepository.findMaxCountPerGameAndLanguage();
 		log.info("[retention] 완료 삭제={}건 기준=박스 밖이고 수집일 {} 이전 ({}일 보관) 게임·언어별최다={}건",
-				deleted, cutoff, retention.toDays(), maxPerGame);
+				deleted, LogTimes.dateTime(cutoff), retention.toDays(), maxPerGame);
 		return deleted;
 	}
 }

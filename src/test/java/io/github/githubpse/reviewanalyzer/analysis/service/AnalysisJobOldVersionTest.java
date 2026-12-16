@@ -13,6 +13,7 @@ import io.github.githubpse.reviewanalyzer.analysis.AnalysisFixtures;
 import io.github.githubpse.reviewanalyzer.analysis.config.AnalysisProperties;
 import io.github.githubpse.reviewanalyzer.analysis.prompt.AspectPrompt;
 import io.github.githubpse.reviewanalyzer.analysis.repository.ReviewAnalysisRepository;
+import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
@@ -59,6 +60,6 @@ class AnalysisJobOldVersionTest {
 				null, new AnalysisProperties.OldVersions(autoDelete, false, 5));
 		given(repository.findPending(anyString(), any(), anyInt())).willReturn(List.of());   // 분석할 리뷰 없음 → 바로 완료
 		return new AnalysisJob(repository, mock(ReviewBatchAnalyzer.class), new AspectPrompt(properties), cleaner,
-				properties, AnalysisJobStopTest.freeLock());
+				properties, AnalysisJobStopTest.freeLock(), Clock.systemUTC());
 	}
 }

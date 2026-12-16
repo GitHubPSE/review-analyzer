@@ -6,6 +6,8 @@ import io.github.githubpse.reviewanalyzer.analysis.dto.PendingReview;
 import io.github.githubpse.reviewanalyzer.analysis.exception.OllamaUnavailableException;
 import io.github.githubpse.reviewanalyzer.analysis.prompt.AspectPrompt;
 import io.github.githubpse.reviewanalyzer.analysis.repository.ReviewAnalysisRepository;
+import io.github.githubpse.reviewanalyzer.global.common.LogTimes;
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -36,15 +38,17 @@ public class AnalysisJob {
 	private final OldVersionCleaner oldVersionCleaner;
 	private final AnalysisProperties properties;
 	private final AnalysisLock lock;
+	private final Clock clock;
 
 	public AnalysisJob(ReviewAnalysisRepository analysisRepository, ReviewBatchAnalyzer analyzer, AspectPrompt prompt,
-			OldVersionCleaner oldVersionCleaner, AnalysisProperties properties, AnalysisLock lock) {
+			OldVersionCleaner oldVersionCleaner, AnalysisProperties properties, AnalysisLock lock, Clock clock) {
 		this.analysisRepository = analysisRepository;
 		this.analyzer = analyzer;
 		this.prompt = prompt;
 		this.oldVersionCleaner = oldVersionCleaner;
 		this.properties = properties;
 		this.lock = lock;
+		this.clock = clock;
 	}
 
 	/**
@@ -87,8 +91,11 @@ public class AnalysisJob {
 	private Result doRun(String trigger, Instant deadline, int maxReviews) {
 		long startedAt = System.nanoTime();
 		String version = properties.promptVersion();
+		long pendingAtStart = analysisRepository.countPending(version);
 		log.info("[analysis] 시작 실행={} 상한={} 마감={} 모델={} 프롬프트={} 남은리뷰={}건", trigger,
-				formatElapsed(properties.maxRunDuration()), deadline, properties.model(), version, analysisRepository.countPending(version));
+				formatElapsed(properties.maxRunDuration()), LogTimes.dateTime(deadline), properties.model(), version,
+				pendingAtStart);
+		AnalysisProgress progress = new AnalysisProgress(Math.min(pendingAtStart, maxReviews), clock.instant());
 
 		int succeeded = 0;
 		int failed = 0;
@@ -124,6 +131,7 @@ public class AnalysisJob {
 				if (outcome.requests() > 0) {
 					logBatch(batch.size(), outcome, Duration.ofNanos(System.nanoTime() - batchStartedAt));
 				}
+				progress.update(succeeded + failed, clock.instant()).ifPresent(log::info);
 				if (outcome.stoppedByDeadline()) {
 					stop = StopReason.DEADLINE;
 					break loop;
@@ -175,7 +183,7 @@ public class AnalysisJob {
 
 	private void logBatch(int size, ReviewBatchAnalyzer.Outcome outcome, Duration elapsed) {
 		OllamaUsage usage = outcome.usage();
-		log.info("[analysis] 묶음 {}건 성공={} 실패={} 요청={}회 나눔={}회 입력={}토큰({}/s) 출력={}토큰({}/s) 소요={}s mixed 무시={}",
+		log.debug("[analysis] 묶음 {}건 성공={} 실패={} 요청={}회 나눔={}회 입력={}토큰({}/s) 출력={}토큰({}/s) 소요={}s mixed 무시={}",
 				size, outcome.succeeded(), outcome.failed(), outcome.requests(), outcome.splits(),
 				usage.promptTokens(), format(usage.promptTokensPerSecond()), usage.outputTokens(),
 				format(usage.outputTokensPerSecond()), elapsed.toMillis() / 1000.0, formatIgnored(outcome.ignoredMixed()));

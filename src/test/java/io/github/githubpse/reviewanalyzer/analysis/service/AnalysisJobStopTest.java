@@ -18,6 +18,7 @@ import io.github.githubpse.reviewanalyzer.analysis.config.AnalysisProperties;
 import io.github.githubpse.reviewanalyzer.analysis.dto.PendingReview;
 import io.github.githubpse.reviewanalyzer.analysis.prompt.AspectPrompt;
 import io.github.githubpse.reviewanalyzer.analysis.repository.ReviewAnalysisRepository;
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
@@ -80,7 +81,7 @@ class AnalysisJobStopTest {
 				new AnalysisProperties.FailureStop(2, 20), new AnalysisProperties.OldVersions(true, false, 5));
 		OldVersionCleaner cleaner = mock(OldVersionCleaner.class);
 		AnalysisJob job = new AnalysisJob(repository, analyzer, new AspectPrompt(properties), cleaner, properties,
-				freeLock());
+				freeLock(), Clock.systemUTC());
 
 		assertThat(job.run("수집 뒤", DEADLINE, Integer.MAX_VALUE).stopReason())
 				.isEqualTo(AnalysisJob.StopReason.FAILURE_RATE);
@@ -122,7 +123,7 @@ class AnalysisJobStopTest {
 	private AnalysisJob job(AnalysisProperties.FailureStop failureStop, AnalysisLock lock) {
 		AnalysisProperties properties = AnalysisFixtures.properties(true, 2, 10000, 3000, MAX_RUN, failureStop, null);
 		return new AnalysisJob(repository, analyzer, new AspectPrompt(properties), mock(OldVersionCleaner.class),
-				properties, lock);
+				properties, lock, Clock.systemUTC());
 	}
 
 	private static ReviewBatchAnalyzer.Outcome succeeded(int count) {

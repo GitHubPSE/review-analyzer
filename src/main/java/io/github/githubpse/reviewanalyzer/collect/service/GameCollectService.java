@@ -128,8 +128,9 @@ public class GameCollectService {
 				new ReviewBatch(helpfulDue, fetch.helpfulReceived, fetch.helpful.passed, fetch.recent.passed, fetch.rejected),
 				now);
 
-		log.info("[collect] 성공 appId={} name={} 무료={} 가격저장={} 도움이됨수집={} 신규리뷰={}건 재분석={}건 박스={}건 {}"
-						+ " 페이지상한={} 최신순멈춤={} 플레이검사생략={} 플레이시간없음={}",
+		// 성공 줄은 진행률을 붙여 CollectJob 이 찍는다
+		String detail = ("appId=%d name=%s 무료=%s 가격저장=%s 도움이됨수집=%s 신규리뷰=%d건 재분석=%d건 박스=%d건 %s"
+				+ " 페이지상한=%s 최신순멈춤=%s 플레이검사생략=%s 플레이시간없음=%s").formatted(
 				appId, details.name(), free, priceSaved, helpfulDue, saved.created(), saved.modified(),
 				saved.boxSize(), fetch.quality.summary(), fetch.pageCapped, fetch.recentStops(), playtime.skip(),
 				playtime.evidence());
@@ -137,14 +138,14 @@ public class GameCollectService {
 			log.warn("[collect] 도움순 리뷰 0건 appId={} name={} 구매기준={} (다음 날 요일과 상관없이 다시 시도)",
 					appId, details.name(), purchaseType);
 			CollectOutcome outcome = free ? CollectOutcome.COLLECTED_FREE_NO_REVIEWS : CollectOutcome.COLLECTED_NO_REVIEWS;
-			return new GameCollectResult(outcome, fetch.quality, fetch.pageCapped);
+			return new GameCollectResult(outcome, fetch.quality, fetch.pageCapped, detail);
 		}
 		if (helpfulDue && fetch.helpful.passed.isEmpty()) {
 			log.info("[collect] 도움순 리뷰 모두 품질 제외 appId={} name={} 받음={}건 (다시 받아도 같아 수집 완료로 기록)",
 					appId, details.name(), fetch.helpfulReceived);
 		}
 		CollectOutcome outcome = free ? CollectOutcome.COLLECTED_FREE : CollectOutcome.COLLECTED;
-		return new GameCollectResult(outcome, fetch.quality, fetch.pageCapped);
+		return new GameCollectResult(outcome, fetch.quality, fetch.pageCapped, detail);
 	}
 
 	/** 그날 받을 리뷰를 받는다(첫날: 도움이 됨 순 → 최신순 → 박스에 못 들 리뷰 버림, 평소: 최신순 → 차례면 도움이 됨 순) */
