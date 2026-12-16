@@ -472,10 +472,42 @@ class CollectJobTest {
 		assertThat(software.getStoreRank()).isNull();
 		Game eldenRing = gameRepository.findBySteamAppId(1245620L).orElseThrow();
 		assertThat(eldenRing.getStoreRankedAt()).isEqualTo(NOW);
-		// 목표 2개를 채웠으므로 둘째 페이지(4위)는 요청하지 않는다
+		// 목표 2개를 채웠으므로 4위는 수집하지 않는다
 		assertThat(gameRepository.findBySteamAppId(570L)).isEmpty();
 		verify(steamClient, never()).fetchAppDetails(570L);
-		verify(steamClient, never()).fetchTopSellers(3, 3);
+	}
+
+	@Test
+	void 유료가_일찍_차도_순위는_최대_순위까지_모두_받은_뒤_수집한다() {
+		givenStore(1245620L, 730L, 570L, 440L, 10L, 20L);
+		givenEldenRing();
+		givenCs2();
+
+		collectJob.run();
+
+		// 첫 페이지에서 유료 2개가 찼어도 둘째 페이지(4~6위)까지 받는다. 수집은 목표 수에서 멈춘다
+		verify(steamClient).fetchTopSellers(0, 3);
+		verify(steamClient).fetchTopSellers(3, 3);
+		verify(steamClient, never()).fetchAppDetails(570L);
+		assertThat(rankOf(1245620L)).isEqualTo(1);
+		assertThat(rankOf(730L)).isEqualTo(2);
+	}
+
+	@Test
+	@ExtendWith(OutputCaptureExtension.class)
+	void 순위에_같은_앱이_또_나오면_먼저_나온_줄만_남긴다(CapturedOutput output) {
+		// 페이지 사이에 순위가 바뀌어 엘든 링이 1위와 4위에 두 번 나온 경우
+		givenStore(1245620L, 999777L, 431960L, 1245620L, 730L);
+		given(steamClient.fetchAppDetails(431960L)).willReturn(read("appdetails_431960_application.json"));
+		givenEldenRing();
+		givenCs2();
+
+		collectJob.run();
+
+		verify(steamClient, times(1)).fetchAppDetails(1245620L);
+		assertThat(rankOf(1245620L)).isEqualTo(1);
+		assertThat(rankOf(730L)).isEqualTo(2);
+		assertThat(output).contains("[collect] 순위 받기 완료 줄=5 중복=1");
 	}
 
 	@Test
@@ -509,23 +541,55 @@ class CollectJobTest {
 	}
 
 	@Test
-	void 둘째_페이지가_실패하면_순위_단계를_멈추고_순위는_그대로_둔다() {
+	@ExtendWith(OutputCaptureExtension.class)
+	void 중간_페이지가_실패하면_순위를_바꾸지_않고_마지막_순위로_수집한다(CapturedOutput output) {
 		givenEldenRing();
 		givenCs2();
 		collectJob.run();   // 순위: 엘든 링 1위, CS2 2위
-		givenStore(999777L, 431960L, 2357570L, 1245620L, 730L);
-		given(steamClient.fetchAppDetails(431960L)).willReturn(read("appdetails_431960_application.json"));
-		givenNotInKoreanStore(2357570L);
+		Instant yesterday = NOW.minus(Duration.ofDays(1));
+		jdbcTemplate.update("UPDATE game SET store_ranked_at = ?", Timestamp.from(yesterday));
+		givenStore(570L, 431960L, 2357570L, 1245620L, 730L);
 		given(steamClient.fetchTopSellers(3, 3)).willThrow(new ResourceAccessException("Read timed out"));
 
 		CollectJob.Result second = collectJob.run();
 
-		// 비게임·한국 상점에 없음 2개 건너뜀. 순위를 끝까지 못 받아서 순위 밖으로 볼 수도 없으니 아무것도 받지 않는다
-		assertThat(second).isEqualTo(new CollectJob.Result(0, 2, 0, false, 0));
+		// 첫 페이지에 받은 게임은 등록·요청하지 않고, 마지막 순위의 두 게임만 수집한다
+		assertThat(second.succeeded()).isEqualTo(2);
+		assertThat(gameRepository.findBySteamAppId(570L)).isEmpty();
+		assertThat(gameRepository.findBySteamAppId(431960L)).isEmpty();
+		verify(steamClient, never()).fetchAppDetails(570L);
+		// 순위와 순위 시각은 그대로다
 		assertThat(rankOf(1245620L)).isEqualTo(1);
 		assertThat(rankOf(730L)).isEqualTo(2);
+		assertThat(gameRepository.findBySteamAppId(1245620L).orElseThrow().getStoreRankedAt()).isEqualTo(yesterday);
+		assertThat(gameRepository.findBySteamAppId(730L).orElseThrow().getStoreRankedAt()).isEqualTo(yesterday);
+		assertThat(output).contains("[collect] 상점 순위 4위부터 받기 실패, 마지막 순위로 수집");
+	}
+
+	@Test
+	void 수집_중간에_인터럽트되면_순위를_바꾸지_않는다() {
+		givenEldenRing();
+		givenCs2();
+		collectJob.run();   // 순위: 엘든 링 1위, CS2 2위
+		Instant yesterday = NOW.minus(Duration.ofDays(1));
+		jdbcTemplate.update("UPDATE game SET store_ranked_at = ?", Timestamp.from(yesterday));
+		givenStore(730L, 1245620L);
+		given(steamClient.fetchAppDetails(730L)).willAnswer(invocation -> {
+			Thread.currentThread().interrupt();
+			return read("appdetails_730_paid.json");
+		});
+
+		try {
+			collectJob.run();
+		} finally {
+			Thread.interrupted();   // 다른 테스트로 인터럽트 표시가 번지지 않게 지운다
+		}
+
+		// 끝까지 수집했다면 CS2 1위, 엘든 링 2위가 됐을 것이다. 중간에 멈춘 결과로 덮지 않는다
 		verify(steamClient, times(1)).fetchAppDetails(1245620L);
-		verify(steamClient, times(1)).fetchAppDetails(730L);
+		assertThat(rankOf(1245620L)).isEqualTo(1);
+		assertThat(rankOf(730L)).isEqualTo(2);
+		assertThat(gameRepository.findBySteamAppId(1245620L).orElseThrow().getStoreRankedAt()).isEqualTo(yesterday);
 	}
 
 	@Test

@@ -14,7 +14,9 @@ import io.github.githubpse.reviewanalyzer.collect.service.CollectDataWriter.Rank
 import java.time.Clock;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
@@ -23,21 +25,26 @@ import org.springframework.stereotype.Component;
  * 하루 수집 1회.
  *
  * <ol>
- *   <li>Steam 상점 한국 "최고 인기" 순위를 페이지(page-size)씩 받아 위에서부터 내려가며 수집한다.
+ *   <li>수집을 시작하기 전에 Steam 상점 한국 "최고 인기" 순위를 max-rank 번째 줄까지 페이지(page-size)씩 모두 받는다.
+ *       페이지마다 수집하면 페이지 사이에 순위가 바뀌어 같은 게임이 두 번 나오므로, 순위를 짧은 시간 안에 한 번에 받는다.
+ *       유료 여부는 appdetails 를 받아야 알 수 있어 유료 게임이 일찍 차도 끝까지 받는다.
+ *       같은 앱이 또 나오면 먼저 나온 줄(더 높은 순위)만 남긴다.</li>
+ *   <li>받은 순위를 위에서부터 내려가며 수집한다.
  *       유료 게임은 top-games 개가 찰 때까지, 무료 게임은 게임 번호 free-max-rank 위 안의 것만 정보·가격·리뷰까지 받는다.
- *       상점 max-rank 번째 줄까지만 본다. 비게임 앱, 제외 콘텐츠 분류(성인 게임), 한국 가격이 없는 게임(출시 전 등),
+ *       비게임 앱, 제외 콘텐츠 분류(성인 게임), 한국 가격이 없는 게임(출시 전 등),
  *       한국 상점에 없는 앱(appdetails success=false), 설정의 제외 앱(excluded-app-ids), free-max-rank 위 밖의 무료 게임은
  *       순위를 기록하지 않고 넘어간다. 수집에 실패한 게임은 순위를 기록하고, 무료로 알려진 게임이 아니면 유료 한 자리로 센다.</li>
- *   <li>이번에 고른 게임에 게임만 센 번호(1부터 빈칸 없이)를 순위로 기록하고, 나머지는 순위를 비운다.
+ *   <li>수집이 끝나면 이번에 고른 게임에 게임만 센 번호(1부터 빈칸 없이)를 순위로 기록하고, 나머지는 순위를 비운다.
  *       번호를 차지하지 않는 줄이 있어도 목록에 빈칸이 생기지 않는다.</li>
  * </ol>
  * 순위에 들지 못한 게임은 아무것도 수집하지 않는다. 다시 순위에 들면 그날부터 다시 수집한다.
  *
- * 첫 페이지 요청이 실패하면 마지막으로 기록된 순위(DB)로 수집하고 순위는 바꾸지 않는다.
- * 둘째 페이지부터 실패하면 순위 단계를 거기서 멈추고 순위는 바꾸지 않는다(반쯤 모은 순위로 덮지 않는다).
+ * 순위 페이지가 하나라도 실패하면(응답 형식이 바뀐 경우 포함) 받은 페이지만으로 순위를 정하지 않고,
+ * 마지막으로 기록된 순위(DB)로 수집하며 순위는 바꾸지 않는다. 반쯤 받은 순위로 정하면 뒤쪽 게임이 순위에서 빠져 박스가 비기 때문이다.
  * 한 게임이 실패해도 로그만 남기고 다음 게임으로 넘어간다.
- * 단, 재시도 뒤에도 차단 응답이 계속되면({@link SteamBlockedException}) 그날 수집을 멈춘다. 남은 게임은 요청하지 않고,
- * 순위 단계에서 멈췄으면 순위도 바꾸지 않는다(기존 데이터로 운영). 순위 요청이 차단돼도 마지막 순위로 넘어가지 않고 멈춘다.
+ * 단, 재시도 뒤에도 차단 응답이 계속되면({@link SteamBlockedException}) 그날 수집을 멈춘다. 남은 게임은 요청하지 않고
+ * 순위도 바꾸지 않는다(기존 데이터로 운영). 순위 요청이 차단돼도 마지막 순위로 넘어가지 않고 멈춘다.
+ * 인터럽트로 중간에 멈춰도 순위는 바꾸지 않는다.
  */
 @Slf4j
 @Component
@@ -94,46 +101,29 @@ public class CollectJob {
 		return new Result(top.succeeded, top.skipped, top.failed, blocked, top.noReviews);
 	}
 
-	/** 상점 순위를 내려가며 수집하고, 순위를 끝까지 받았으면 기록한다 */
+	/** 상점 순위를 먼저 모두 받은 뒤 위에서부터 수집하고, 상점에서 받은 순위였으면 기록한다 */
 	private void collectRanked(Counter top) {
-		Ranking ranking = loadFirstPage();
-		log.info("[collect] 시작 수집목표=유료 게임 {}개 + 무료는 {}위 안 ({} {}개부터, 최대 {}번째 줄)", topGames, freeMaxRank,
-				ranking.fromStore() ? "상점 순위 첫 페이지" : "마지막 순위", ranking.ranks().size(), maxRank);
+		Ranking ranking = loadRanking();
+		log.info("[collect] 시작 수집목표=유료 게임 {}개 + 무료는 {}위 안 ({} {}개, 최대 {}번째 줄)", topGames, freeMaxRank,
+				ranking.fromStore() ? "상점 순위" : "마지막 순위", ranking.ranks().size(), maxRank);
 
 		List<RankedGame> selected = new ArrayList<>();
 		int paid = 0;
-		List<StoreRank> ranks = ranking.ranks();
-		StoreRankPage page = ranking.page();
-		int start = 0;
-		while (true) {
-			for (StoreRank rank : ranks) {
-				if (paid >= topGames || rank.row() > maxRank || interrupted()) {
-					break;
-				}
-				// 번호는 수집 결과를 보고 순위를 기록할 게임에만 준다. 받게 될 번호로 무료 허용 여부를 미리 정한다
-				Slot slot = collectRank(rank, selected.size() + 1, top);
-				if (slot != Slot.NONE) {
-					selected.add(new RankedGame(slot.gameId, selected.size() + 1));
-				}
-				if (slot.paid) {
-					paid++;
-				}
-			}
-			start += pageSize;
-			if (!ranking.fromStore() || paid >= topGames || start >= maxRank || isLastPage(page, start)
-					|| Thread.currentThread().isInterrupted()) {
+		for (StoreRank rank : ranking.ranks()) {
+			if (paid >= topGames || interrupted()) {
 				break;
 			}
-			try {
-				page = topSellersParser.parse(steamClient.fetchTopSellers(start, pageSize), start);
-				ranks = page.ranks();
-			} catch (SteamBlockedException e) {
-				throw e;
-			} catch (Exception e) {
-				log.warn("[collect] 상점 순위 {}위부터 요청 실패, 순위 단계를 멈추고 순위는 그대로 둠 사유={}: {}",
-						start + 1, e.getClass().getSimpleName(), e.getMessage());
-				return;
+			// 번호는 수집 결과를 보고 순위를 기록할 게임에만 준다. 받게 될 번호로 무료 허용 여부를 미리 정한다
+			Slot slot = collectRank(rank, selected.size() + 1, top);
+			if (slot != Slot.NONE) {
+				selected.add(new RankedGame(slot.gameId, selected.size() + 1));
 			}
+			if (slot.paid) {
+				paid++;
+			}
+		}
+		if (Thread.currentThread().isInterrupted()) {
+			return;   // 중간에 멈춘 결과로 순위를 덮지 않는다
 		}
 		if (paid < topGames) {
 			log.warn("[collect] 상점 순위 {}번째 줄 안에서 유료 게임을 {}개만 찾음 (목표 {}개)", maxRank, paid, topGames);
@@ -187,29 +177,56 @@ public class CollectJob {
 		};
 	}
 
-	/** 받은 줄이 요청한 개수보다 적거나 전체 개수에 닿았으면 다음 페이지가 없다 */
-	private boolean isLastPage(StoreRankPage page, int nextStart) {
-		return page == null || page.rowCount() < pageSize
-				|| (page.totalCount() != null && nextStart >= page.totalCount());
+	/** 상점 순위를 받는다. 한 페이지라도 실패하면 마지막으로 기록된 순위(DB)를 쓴다. 차단이면 멈춘다. */
+	private Ranking loadRanking() {
+		List<StoreRank> ranks = fetchStoreRanking();
+		if (ranks != null) {
+			return new Ranking(ranks, true);
+		}
+		List<StoreRank> last = gameRepository.findRanked().stream()
+				.map(g -> new StoreRank(g.getStoreRank(), g.getSteamAppId()))   // 마지막 순위 번호를 줄 번호 대신 쓴다
+				.toList();
+		if (last.isEmpty()) {
+			log.error("[collect] 마지막 순위도 없음. 오늘은 수집할 게임이 없다");
+		}
+		return new Ranking(last, false);
 	}
 
-	/** 상점 순위 첫 페이지를 받는다. 실패하면 마지막으로 기록된 순위(DB)를 쓴다. 차단이면 멈춘다. */
-	private Ranking loadFirstPage() {
-		try {
-			StoreRankPage page = topSellersParser.parse(steamClient.fetchTopSellers(0, pageSize), 0);
-			return new Ranking(page.ranks(), page, true);
-		} catch (SteamBlockedException e) {
-			throw e;   // 차단이면 마지막 순위로 이어 가지 않고 멈춘다
-		} catch (Exception e) {
-			log.warn("[collect] 상점 순위 요청 실패, 마지막 순위로 수집 사유={}: {}", e.getClass().getSimpleName(), e.getMessage());
-			List<StoreRank> last = gameRepository.findRanked().stream()
-					.map(g -> new StoreRank(g.getStoreRank(), g.getSteamAppId()))   // 마지막 순위 번호를 줄 번호 대신 쓴다
-					.toList();
-			if (last.isEmpty()) {
-				log.error("[collect] 마지막 순위도 없음. 오늘은 수집할 게임이 없다");
+	/**
+	 * 상점 순위를 max-rank 번째 줄까지 모두 받는다. 같은 앱이 또 나오면 먼저 나온 줄만 남긴다.
+	 * 한 페이지라도 실패하면 null 을 돌려준다(받은 페이지만으로 순위를 정하지 않는다). 차단이면 예외를 그대로 던진다.
+	 */
+	private List<StoreRank> fetchStoreRanking() {
+		Map<Long, StoreRank> byAppId = new LinkedHashMap<>();
+		int rows = 0;
+		for (int start = 0; start < maxRank; start += pageSize) {
+			StoreRankPage page;
+			try {
+				page = topSellersParser.parse(steamClient.fetchTopSellers(start, pageSize), start);
+			} catch (SteamBlockedException e) {
+				throw e;   // 차단이면 마지막 순위로 이어 가지 않고 멈춘다
+			} catch (Exception e) {
+				log.warn("[collect] 상점 순위 {}위부터 받기 실패, 마지막 순위로 수집 (순위는 바꾸지 않음) 사유={}: {}",
+						start + 1, e.getClass().getSimpleName(), e.getMessage());
+				return null;
 			}
-			return new Ranking(last, null, false);
+			for (StoreRank rank : page.ranks()) {
+				if (rank.row() <= maxRank) {
+					rows++;
+					byAppId.putIfAbsent(rank.appId(), rank);
+				}
+			}
+			if (isLastPage(page, start + pageSize)) {
+				break;
+			}
 		}
+		log.info("[collect] 순위 받기 완료 줄={} 중복={}", rows, rows - byAppId.size());
+		return List.copyOf(byAppId.values());
+	}
+
+	/** 받은 줄이 요청한 개수보다 적거나 전체 개수에 닿았으면 다음 페이지가 없다 */
+	private boolean isLastPage(StoreRankPage page, int nextStart) {
+		return page.rowCount() < pageSize || (page.totalCount() != null && nextStart >= page.totalCount());
 	}
 
 	private GameCollectResult collectSafely(Game game, Counter counter, CollectTask task) {
@@ -270,8 +287,8 @@ public class CollectJob {
 		static final Slot NONE = new Slot(null, false);
 	}
 
-	/** page 는 상점에서 받은 첫 페이지(마지막 순위로 대신할 때는 null) */
-	private record Ranking(List<StoreRank> ranks, StoreRankPage page, boolean fromStore) {
+	/** fromStore 가 false 면 상점 순위를 받지 못해 마지막으로 기록된 순위(DB)로 대신한 것이다 */
+	private record Ranking(List<StoreRank> ranks, boolean fromStore) {
 	}
 
 	/**
