@@ -3,6 +3,7 @@ import {
   formatInstantDate,
   formatLocalDate,
   formatPlaytime,
+  formatRankedAt,
   latestInstant,
   formatWon,
   positiveRatio,
@@ -26,6 +27,26 @@ describe('formatInstantDate', () => {
   it('UTC 시각을 KST 날짜로 바꾼다 (UTC 전날 15시 이후는 KST 다음 날)', () => {
     expect(formatInstantDate('2026-11-14T15:30:00Z')).toBe('2026. 11. 15.')
     expect(formatInstantDate('2026-11-14T14:59:59Z')).toBe('2026. 11. 14.')
+  })
+})
+
+describe('formatRankedAt', () => {
+  it('UTC 시각을 KST 월.일 시:분으로 바꾼다', () => {
+    expect(formatRankedAt('2026-12-16T16:00:03Z')).toBe('12.17 01:00')
+    expect(formatRankedAt('2026-12-17T05:07:00Z')).toBe('12.17 14:07')
+  })
+
+  it('UTC 전날 15시 이후는 KST 다음 날 0시대다(자정 넘김)', () => {
+    expect(formatRankedAt('2026-12-16T15:30:00Z')).toBe('12.17 00:30')
+    expect(formatRankedAt('2026-12-16T14:59:00Z')).toBe('12.16 23:59')
+  })
+
+  it('연말 UTC 시각은 KST 새해 1.1이 된다', () => {
+    expect(formatRankedAt('2026-12-31T16:00:00Z')).toBe('1.1 01:00')
+  })
+
+  it('한 자리 월·일은 앞에 0을 붙이지 않는다', () => {
+    expect(formatRankedAt('2026-03-04T21:05:00Z')).toBe('3.5 06:05')
   })
 })
 

@@ -9,6 +9,7 @@ import { AspectAnalysisSection } from '@/features/game-detail/AspectAnalysisSect
 import { GameInfo } from '@/features/game-detail/GameInfo'
 import { PriceCard } from '@/features/game-detail/PriceCard'
 import { SteamRatingCard } from '@/features/game-detail/SteamRatingCard'
+import { UnrankedGame } from '@/features/game-detail/UnrankedGame'
 import { ReviewSection } from '@/features/reviews/ReviewSection'
 import { decodeHtmlEntities } from '@/lib/text'
 import { NotFoundContent } from './NotFoundPage'
@@ -41,9 +42,20 @@ function GameDetail({ gameId }: { gameId: number }) {
   }
 
   const game = query.data
+  const title = <title>{`${game.name ? decodeHtmlEntities(game.name) : '게임 상세'} · Review Analyzer`}</title>
+  // ranked 가 없는(예전 백엔드) 응답은 순위 안으로 본다. 값이 없다고 모든 게임을 안내 화면으로 보내지 않는다
+  if (game.ranked === false) {
+    // 평가·가격·분석·리뷰는 그리지 않는다(리뷰·분석 API 도 부르지 않는다)
+    return (
+      <>
+        {title}
+        <UnrankedGame game={game} />
+      </>
+    )
+  }
   return (
     <>
-      <title>{`${game.name ? decodeHtmlEntities(game.name) : '게임 상세'} · Review Analyzer`}</title>
+      {title}
       <GameInfo game={game} />
       <div className="grid gap-4 md:grid-cols-2">
         <SteamRatingCard game={game} />

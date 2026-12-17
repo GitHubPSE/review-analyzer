@@ -31,6 +31,26 @@ export function formatInstantDate(instant: string): string {
   return kstDateFormat.format(new Date(instant))
 }
 
+const kstDateTimeParts = new Intl.DateTimeFormat('en-US', {
+  timeZone: 'Asia/Seoul',
+  month: 'numeric',
+  day: 'numeric',
+  hour: '2-digit',
+  minute: '2-digit',
+  hourCycle: 'h23',
+})
+
+/**
+ * 순위 기준 시각. ISO-8601 시각(UTC)을 KST "월.일 시:분"(예: "12.17 01:00")으로 바꾼다.
+ * 보는 기기의 시간대와 관계없이 같은 값을 보여준다. 24시간제다
+ */
+export function formatRankedAt(instant: string): string {
+  const parts = Object.fromEntries(
+    kstDateTimeParts.formatToParts(new Date(instant)).map((part) => [part.type, part.value]),
+  )
+  return `${parts.month}.${parts.day} ${parts.hour}:${parts.minute}`
+}
+
 /** ISO 시각 중 가장 늦은 값. 하나도 없으면 null */
 export function latestInstant(instants: (string | null)[]): string | null {
   let latest: string | null = null
