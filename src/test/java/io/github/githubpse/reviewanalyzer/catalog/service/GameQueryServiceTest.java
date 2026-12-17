@@ -99,27 +99,71 @@ class GameQueryServiceTest {
 	}
 
 	@Test
-	void 상세는_상점_순위를_준다() {
+	void 상세는_상점_순위와_순위_시각을_준다() {
 		Game game = ranked(readyGame(999_307L, "Second", false), 9);
 		flushAndClear();
 
-		assertThat(service.getGame(game.getId()).storeRank()).isEqualTo(9);
+		GameDetailResponse detail = service.getGame(game.getId());
+
+		assertThat(detail.ranked()).isTrue();
+		assertThat(detail.storeRank()).isEqualTo(9);
+		assertThat(detail.storeRankedAt()).isEqualTo(NOW);
 	}
 
 	@Test
-	void 순위_밖으로_밀려난_게임도_상세는_볼_수_있고_순위는_null이다() {
-		Game dropped = readyGame(999_305L, "Hollow Knight", false);
+	void 유료_순위는_순위에_든_유료_게임_중_내_순위_이하인_수이고_목록_유료_순위와_같다() {
+		gameRepository.findRanked().forEach(Game::dropFromStoreRanking);   // 다른 테스트가 남긴 순위와 섞이지 않게
+		ranked(readyGame(999_361L, "Free First", true), 1);
+		Game paid = ranked(readyGame(999_362L, "Paid", false), 2);
+		ranked(gameRepository.save(Game.register(999_363L)), 3);   // 수집 전(무료 여부 모름) = 유료로 센다
+		Game middle = ranked(readyGame(999_364L, "Middle", false), 4);
+		Game free = ranked(readyGame(999_365L, "Free Later", true), 5);
+		readyGame(999_366L, "Dropped", false);   // 순위 밖: 세지 않는다
+		flushAndClear();
+
+		assertThat(service.getGame(paid.getId()).paidRank()).isEqualTo(1);
+		assertThat(service.getGame(middle.getId()).paidRank()).isEqualTo(3);
+		assertThat(service.getGame(free.getId()).paidRank()).isNull();
+		assertThat(service.getGame(free.getId()).storeRank()).isEqualTo(5);
+		// 목록(유료만)의 화면 순위와 같은 번호다
+		GameSummaryResponse listed = service.getGames(false).stream()
+				.filter(g -> g.id().equals(middle.getId())).findFirst().orElseThrow();
+		assertThat(listed.rank()).isEqualTo(3);
+	}
+
+	@Test
+	void 순위_밖_게임_상세는_바뀌지_않는_정보만_주고_순위_가격_평가는_숨긴다() {
+		Game dropped = ranked(readyGame(999_305L, "Hollow Knight", false), 3);
+		priceHistoryRepository.save(GamePriceHistory.of(dropped, "KRW", 1650000L, 1650000L, 0, LocalDate.of(2026, 11, 15)));
+		dropped.dropFromStoreRanking();
+		gameRepository.save(dropped);
 		flushAndClear();
 
 		GameDetailResponse detail = service.getGame(dropped.getId());
 
+		assertThat(detail.ranked()).isFalse();
 		assertThat(detail.name()).isEqualTo("Hollow Knight");
+		assertThat(detail.shortDescription()).isEqualTo("설명");
+		assertThat(detail.headerImageUrl()).isEqualTo("https://img");
+		assertThat(detail.free()).isFalse();
+		assertThat(detail.koreanTextSupported()).isTrue();
+		assertThat(detail.storeUrl()).isEqualTo("https://store.steampowered.com/app/999305/");
 		assertThat(detail.storeRank()).isNull();
+		assertThat(detail.paidRank()).isNull();
+		assertThat(detail.price()).isNull();
+		assertThat(detail.priceHistory()).isEmpty();
+		assertThat(detail.reviewScore()).isNull();
+		assertThat(detail.reviewScoreLabel()).isNull();
+		assertThat(detail.totalPositive()).isNull();
+		assertThat(detail.totalNegative()).isNull();
+		assertThat(detail.totalReviews()).isNull();
+		// 마지막으로 순위에 든 시각은 남긴다
+		assertThat(detail.storeRankedAt()).isEqualTo(NOW);
 	}
 
 	@Test
 	void 상세는_최근_90일_가격_추이와_최근_가격을_KST_날짜_기준으로_준다() {
-		Game game = readyGame(999_311L, "ELDEN RING", false);
+		Game game = ranked(readyGame(999_311L, "ELDEN RING", false), 1);
 		// KST 오늘 2026-11-15 → 90일 범위 시작은 2026-08-18
 		priceHistoryRepository.save(GamePriceHistory.of(game, "KRW", 6480000L, 6480000L, 0, LocalDate.of(2026, 8, 17)));
 		priceHistoryRepository.save(GamePriceHistory.of(game, "KRW", 6480000L, 6480000L, 0, LocalDate.of(2026, 8, 18)));
@@ -138,7 +182,7 @@ class GameQueryServiceTest {
 
 	@Test
 	void 최근_가격은_90일이_지난_값이라도_마지막_수집값을_준다() {
-		Game game = readyGame(999_312L, "Old", false);
+		Game game = ranked(readyGame(999_312L, "Old", false), 1);
 		priceHistoryRepository.save(GamePriceHistory.of(game, "KRW", 1000000L, 1000000L, 0, LocalDate.of(2026, 1, 1)));
 		flushAndClear();
 

@@ -63,20 +63,28 @@ class ReviewRepositoryTest {
 	}
 
 	@Test
-	void 키셋_첫_페이지는_언어로_거르고_도움이_됨_많은_순_같으면_id_큰_순이다() {
-		Review ko1 = reviewRepository.save(review("ko-1", "koreana", 5, Instant.parse("2026-11-01T00:00:00Z")));
-		Review ko2 = reviewRepository.save(review("ko-2", "koreana", 50, Instant.parse("2026-11-02T00:00:00Z")));
-		Review ko3 = reviewRepository.save(review("ko-3", "koreana", 50, Instant.parse("2026-11-03T00:00:00Z")));
-		reviewRepository.save(review("en-1", "english", 999, Instant.parse("2026-11-04T00:00:00Z")));
+	void 리뷰_목록_키셋은_박스_안_해당_언어만_정렬별로_이어_준다() {
+		Review ko1 = reviewRepository.save(review("ko-1", "koreana", 5, Instant.parse("2026-11-01T00:00:00.000002Z")));
+		Review ko2 = reviewRepository.save(review("ko-2", "koreana", 50, Instant.parse("2026-11-01T00:00:00.000002Z")));
+		Review ko3 = reviewRepository.save(review("ko-3", "koreana", 50, Instant.parse("2026-11-01T00:00:00.000001Z")));
+		Review en = reviewRepository.save(review("en-1", "english", 999, Instant.parse("2026-11-04T00:00:00Z")));
+		reviewRepository.save(review("ko-out", "koreana", 999, Instant.parse("2026-11-05T00:00:00Z")));
 		reviewRepository.flush();
+		reviewRepository.updateBox(game.getId(), new Long[] {ko1.getId(), ko2.getId(), ko3.getId(), en.getId()});
 		em.clear();
 
-		List<Review> first = reviewRepository.findFirstKeysetPage(game.getId(), "koreana", 2);
-		List<Review> next = reviewRepository.findKeysetPageAfter(game.getId(), "koreana",
-				first.getLast().getVotesUp(), first.getLast().getId(), 2);
+		List<Review> recent = reviewRepository.findBoxRecentFirst(game.getId(), "koreana", 1);
+		List<Review> recentNext = reviewRepository.findBoxRecentAfter(game.getId(), "koreana",
+				recent.getLast().getWrittenAt(), recent.getLast().getId(), 5);
+		List<Review> helpful = reviewRepository.findBoxHelpfulFirst(game.getId(), "koreana", 2);
+		List<Review> helpfulNext = reviewRepository.findBoxHelpfulAfter(game.getId(), "koreana",
+				helpful.getLast().getVotesUp(), helpful.getLast().getId(), 5);
 
-		assertThat(first).extracting(Review::getId).containsExactly(ko3.getId(), ko2.getId());
-		assertThat(next).extracting(Review::getId).containsExactly(ko1.getId());
+		// 작성 시각은 마이크로초까지 비교한다(ko-1·ko-2 동점은 id 큰 순)
+		assertThat(recent).extracting(Review::getId).containsExactly(ko2.getId());
+		assertThat(recentNext).extracting(Review::getId).containsExactly(ko1.getId(), ko3.getId());
+		assertThat(helpful).extracting(Review::getId).containsExactly(ko3.getId(), ko2.getId());
+		assertThat(helpfulNext).extracting(Review::getId).containsExactly(ko1.getId());
 	}
 
 	@Test

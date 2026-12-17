@@ -10,6 +10,7 @@ import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.then;
 
 import io.github.githubpse.reviewanalyzer.catalog.exception.GameNotFoundException;
+import io.github.githubpse.reviewanalyzer.review.dto.ReviewListSort;
 import io.github.githubpse.reviewanalyzer.review.dto.ReviewPageResponse;
 import io.github.githubpse.reviewanalyzer.review.dto.ReviewResponse;
 import io.github.githubpse.reviewanalyzer.review.exception.InvalidCursorException;
@@ -35,8 +36,8 @@ class ReviewControllerTest {
 	ReviewQueryService reviewQueryService;
 
 	@Test
-	void 파라미터를_생략하면_첫_페이지_20건() {
-		given(reviewQueryService.getReviews(anyLong(), any(), anyInt())).willReturn(page("djE6NTo0Mg"));
+	void 파라미터를_생략하면_최신순_첫_페이지_20건() {
+		given(reviewQueryService.getReviews(anyLong(), any(), any(), anyInt())).willReturn(page("djE6NTo0Mg"));
 
 		assertThat(mvc.get().uri("/api/games/1/reviews"))
 				.hasStatusOk()
@@ -48,21 +49,21 @@ class ReviewControllerTest {
 							.isEqualTo("https://steamcommunity.com/app/1245620/reviews/");
 				});
 
-		then(reviewQueryService).should().getReviews(eq(1L), isNull(), eq(20));
+		then(reviewQueryService).should().getReviews(eq(1L), eq(ReviewListSort.RECENT), isNull(), eq(20));
 	}
 
 	@Test
-	void 커서와_크기를_넘긴다() {
-		given(reviewQueryService.getReviews(anyLong(), any(), anyInt())).willReturn(page(null));
+	void 정렬과_커서와_크기를_넘긴다() {
+		given(reviewQueryService.getReviews(anyLong(), any(), any(), anyInt())).willReturn(page(null));
 
-		assertThat(mvc.get().uri("/api/games/1/reviews?cursor=djE6NTo0Mg&size=10")).hasStatusOk();
+		assertThat(mvc.get().uri("/api/games/1/reviews?sort=helpful&cursor=djE6NTo0Mg&size=10")).hasStatusOk();
 
-		then(reviewQueryService).should().getReviews(1L, "djE6NTo0Mg", 10);
+		then(reviewQueryService).should().getReviews(1L, ReviewListSort.HELPFUL, "djE6NTo0Mg", 10);
 	}
 
 	@ParameterizedTest
-	@ValueSource(strings = {"size=0", "size=51", "size=abc"})
-	void 잘못된_크기는_400(String query) {
+	@ValueSource(strings = {"size=0", "size=51", "size=abc", "sort=oldest", "sort=RECENT"})
+	void 잘못된_크기나_정렬은_400(String query) {
 		assertThat(mvc.get().uri("/api/games/1/reviews?" + query))
 				.hasStatus(HttpStatus.BAD_REQUEST)
 				.bodyJson()
@@ -71,7 +72,7 @@ class ReviewControllerTest {
 
 	@Test
 	void 잘못된_커서는_400_INVALID_CURSOR() {
-		given(reviewQueryService.getReviews(anyLong(), any(), anyInt())).willThrow(new InvalidCursorException());
+		given(reviewQueryService.getReviews(anyLong(), any(), any(), anyInt())).willThrow(new InvalidCursorException());
 
 		assertThat(mvc.get().uri("/api/games/1/reviews?cursor=broken"))
 				.hasStatus(HttpStatus.BAD_REQUEST)
@@ -81,7 +82,7 @@ class ReviewControllerTest {
 
 	@Test
 	void 없는_게임이면_404() {
-		given(reviewQueryService.getReviews(anyLong(), any(), anyInt())).willThrow(new GameNotFoundException(99L));
+		given(reviewQueryService.getReviews(anyLong(), any(), any(), anyInt())).willThrow(new GameNotFoundException(99L));
 
 		assertThat(mvc.get().uri("/api/games/99/reviews"))
 				.hasStatus(HttpStatus.NOT_FOUND)

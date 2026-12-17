@@ -31,4 +31,13 @@ public interface GameRepository extends JpaRepository<Game, Long> {
 			+ " and (g.appType is null or g.appType = '" + Game.APP_TYPE_GAME + "')"
 			+ " order by g.storeRank, g.id")
 	List<Game> findRankedPaid();
+
+	/**
+	 * 유료 순위: 목록(유료만, {@link #findRankedPaid()})과 같은 기준으로, 순위에 든 유료 게임 중 상점 순위가 storeRank 이하인 수.
+	 * 무료 여부를 아직 모르는 게임(free NULL)은 유료로 센다.
+	 */
+	@Query("select count(g) from Game g where g.storeRank is not null and g.storeRank <= :storeRank"
+			+ " and (g.free is null or g.free = false)"
+			+ " and (g.appType is null or g.appType = '" + Game.APP_TYPE_GAME + "')")
+	long countRankedPaidUpTo(@Param("storeRank") int storeRank);
 }

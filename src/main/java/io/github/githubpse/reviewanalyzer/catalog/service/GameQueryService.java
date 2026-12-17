@@ -67,9 +67,14 @@ public class GameQueryService {
 		Game game = gameRepository.findById(gameId)
 				.filter(g -> !g.isNonGame())
 				.orElseThrow(() -> new GameNotFoundException(gameId));
-		if (Boolean.TRUE.equals(game.getFree())) {
-			return GameDetailResponse.of(game, null, List.of());
+		if (!game.isRanked()) {
+			// 순위 밖: 바뀌지 않는 정보만 준다(가격·순위·평가는 응답에서 숨긴다)
+			return GameDetailResponse.of(game, null, null, List.of());
 		}
+		if (Boolean.TRUE.equals(game.getFree())) {
+			return GameDetailResponse.of(game, null, null, List.of());
+		}
+		int paidRank = Math.toIntExact(gameRepository.countRankedPaidUpTo(game.getStoreRank()));
 
 		LocalDate today = LocalDate.ofInstant(clock.instant(), PRICE_ZONE);
 		LocalDate from = today.minusDays(PRICE_HISTORY_DAYS - 1);
@@ -81,7 +86,7 @@ public class GameQueryService {
 		PriceResponse latest = priceHistoryRepository.findFirstByGameIdOrderByCollectedDateDesc(gameId)
 				.map(PriceResponse::from)
 				.orElse(null);
-		return GameDetailResponse.of(game, latest, history);
+		return GameDetailResponse.of(game, paidRank, latest, history);
 	}
 
 	/** 무료로 바뀐 게임은 예전 가격 이력이 남아 있어도 가격을 보여주지 않는다. */

@@ -99,6 +99,22 @@ class AspectSummaryQueryServiceTest {
 	}
 
 	@Test
+	void 순위_밖으로_밀려나_박스가_빈_게임은_오류_없이_빈_결과다() {
+		game.dropFromStoreRanking();
+		gameRepository.save(game);
+		em.createNativeQuery("UPDATE review SET in_box = false WHERE game_id = :gameId")
+				.setParameter("gameId", game.getId()).executeUpdate();   // 순위 밖 게임은 박스를 비운다
+		em.flush();
+		em.clear();
+
+		AspectSummaryResponse summary = service.getSummary(game.getId());
+
+		assertThat(summary.analyzedReviewCount()).isZero();
+		assertThat(summary.lastAnalyzedAt()).isNull();
+		assertThat(summary.aspects().values()).allSatisfy(stat -> assertThat(stat.mentionCount()).isZero());
+	}
+
+	@Test
 	void 현재_버전의_성공한_분석만_이_게임_것만_센다() {
 		AspectSummaryResponse summary = service.getSummary(game.getId());
 

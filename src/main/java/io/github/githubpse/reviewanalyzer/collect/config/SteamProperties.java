@@ -10,6 +10,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  * Steam 수집 설정. 기본값은 application.yml 의 steam.* 에 있다.
  *
  * @param requestInterval Steam 요청 사이 최소 간격 (appdetails 는 비공식 API라 요청 제한을 고려한다)
+ * @param ioRetryWait     I/O 오류(시간 초과·연결 끊김 등)가 나면 이만큼 쉬고 한 번만 다시 시도한다
  * @param block           차단으로 보이는 응답(429·403 등)을 받았을 때 기다렸다 다시 시도하는 기준
  */
 @ConfigurationProperties("steam")
@@ -19,8 +20,15 @@ public record SteamProperties(
 		Duration connectTimeout,
 		Duration readTimeout,
 		Duration requestInterval,
+		Duration ioRetryWait,
 		Block block,
 		Collect collect) {
+
+	public SteamProperties {
+		if (ioRetryWait == null || ioRetryWait.isNegative()) {
+			throw new IllegalArgumentException("steam.io-retry-wait 는 0 이상이어야 합니다: " + ioRetryWait);
+		}
+	}
 
 	/**
 	 * 차단 응답 처리. 버티기보다 물러서기를 우선한다.
