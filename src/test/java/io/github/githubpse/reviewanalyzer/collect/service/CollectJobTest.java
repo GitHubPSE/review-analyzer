@@ -30,6 +30,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
@@ -78,8 +79,11 @@ class CollectJobTest {
 	@TestBean
 	Clock clock;
 
+	/** 순위 시각 테스트에서 수집 도중 시간이 흐르게 한다. 테스트마다 NOW 로 되돌린다 */
+	static final MovableClock CLOCK = new MovableClock();
+
 	static Clock clock() {
-		return Clock.fixed(NOW, ZoneOffset.UTC);
+		return CLOCK;
 	}
 
 	@MockitoBean
@@ -102,6 +106,7 @@ class CollectJobTest {
 
 	@BeforeEach
 	void setUp() {
+		CLOCK.set(NOW);
 		reviewRepository.deleteAllInBatch();
 		priceHistoryRepository.deleteAllInBatch();
 		gameRepository.deleteAllInBatch();
@@ -611,6 +616,68 @@ class CollectJobTest {
 		verify(steamClient, never()).fetchAppDetails(570L);
 		assertThat(output).contains("[collect] [유료 1/2 · 무료 0] 실패 appId=1245620 ")
 				.contains("[collect] [유료 2/2 · 무료 0] 성공 appId=730 ");
+	}
+
+	@Test
+	void 순위_시각은_순위를_받기_시작한_시각이다() {
+		givenEldenRing();
+		givenCs2();
+		// 순위를 받은 뒤 수집하는 동안 25분이 흐른다
+		given(steamClient.fetchAppDetails(1245620L)).willAnswer(invocation -> {
+			CLOCK.set(NOW.plus(Duration.ofMinutes(25)));
+			return read("appdetails_1245620.json");
+		});
+
+		collectJob.run();
+
+		assertThat(gameRepository.findBySteamAppId(1245620L).orElseThrow().getStoreRankedAt()).isEqualTo(NOW);
+		assertThat(gameRepository.findBySteamAppId(730L).orElseThrow().getStoreRankedAt()).isEqualTo(NOW);
+	}
+
+	@Test
+	@ExtendWith(OutputCaptureExtension.class)
+	void 순위를_받는_중_인터럽트되면_받기_실패_없이_인터럽트_한_줄만_남기고_순위를_바꾸지_않는다(CapturedOutput output) {
+		givenEldenRing();
+		givenCs2();
+		collectJob.run();   // 순위: 엘든 링 1위, CS2 2위
+		givenStore(730L, 1245620L, 570L, 440L);
+		given(steamClient.fetchTopSellers(3, 3)).willAnswer(invocation -> {
+			Thread.currentThread().interrupt();
+			throw new ResourceAccessException("I/O error: Request was interrupted");
+		});
+
+		try {
+			collectJob.run();
+		} finally {
+			Thread.interrupted();
+		}
+
+		assertThat(output).contains("[collect] 인터럽트로 중단").doesNotContain("받기 실패");
+		assertThat(output.toString().split("\\[collect\\] 인터럽트로 중단", -1)).hasSize(2);   // 한 줄만
+		assertThat(rankOf(1245620L)).isEqualTo(1);
+		assertThat(rankOf(730L)).isEqualTo(2);
+		verify(steamClient, times(1)).fetchAppDetails(730L);   // 첫 실행의 1번뿐
+	}
+
+	@Test
+	@ExtendWith(OutputCaptureExtension.class)
+	void 게임을_받는_중_인터럽트되면_실패_줄_없이_인터럽트_한_줄만_남긴다(CapturedOutput output) {
+		given(steamClient.fetchAppDetails(1245620L)).willAnswer(invocation -> {
+			Thread.currentThread().interrupt();
+			throw new ResourceAccessException("I/O error: Request was interrupted");
+		});
+
+		CollectJob.Result result;
+		try {
+			result = collectJob.run();
+		} finally {
+			Thread.interrupted();
+		}
+
+		assertThat(output).contains("[collect] 인터럽트로 중단").doesNotContain("실패 appId=1245620");
+		assertThat(result.failed()).isZero();   // 실패가 아니라 인터럽트라 실패 수에 넣지 않는다
+		assertThat(output.toString().split("\\[collect\\] 인터럽트로 중단", -1)).hasSize(2);
+		verify(steamClient, never()).fetchAppDetails(730L);
 	}
 
 	@Test
@@ -1163,5 +1230,30 @@ class CollectJobTest {
 
 	private List<Review> reviewsOf(Game game) {
 		return reviewRepository.findByGameIdOrderByWrittenAtDesc(game.getId(), Pageable.unpaged()).getContent();
+	}
+
+	/** 테스트에서 시각을 옮길 수 있는 시계 */
+	static final class MovableClock extends Clock {
+
+		private volatile Instant now = NOW;
+
+		void set(Instant instant) {
+			now = instant;
+		}
+
+		@Override
+		public ZoneId getZone() {
+			return ZoneOffset.UTC;
+		}
+
+		@Override
+		public Clock withZone(ZoneId zone) {
+			return Clock.fixed(now, zone);
+		}
+
+		@Override
+		public Instant instant() {
+			return now;
+		}
 	}
 }

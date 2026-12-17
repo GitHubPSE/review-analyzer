@@ -10,6 +10,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.stereotype.Component;
+import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.util.UriComponentsBuilder;
 
@@ -140,10 +141,18 @@ public class SteamClient {
 		return get(uri);
 	}
 
+	/**
+	 * GET 한 번. 요청마다 request-interval 을 지킨다(재시도 포함).
+	 * 차단 응답은 backoff 대로 기다렸다 다시 시도하고, 다 쓰면 {@link SteamBlockedException}.
+	 * I/O 오류(시간 초과·연결 끊김 등)는 일시적인 것으로 보고 io-retry-wait 만큼 쉰 뒤 한 번만 다시 시도한다.
+	 * 이 재시도는 차단 집계에 넣지 않는다. 인터럽트로 난 오류는 다시 시도하지 않는다.
+	 */
 	private String get(URI uri) {
 		List<Duration> backoff = properties.block().backoff();
 		Duration retryAfterMax = properties.block().retryAfterMax();
-		for (int retry = 0; ; retry++) {
+		int retry = 0;
+		boolean ioRetried = false;
+		while (true) {
 			throttle();
 			BlockedResponse blocked;
 			try {
@@ -159,6 +168,16 @@ public class SteamClient {
 				blocked = new BlockedResponse("200(본문 " + describe(body) + ")", null);
 			} catch (BlockedResponse e) {
 				blocked = e;
+			} catch (ResourceAccessException e) {
+				if (ioRetried || Thread.currentThread().isInterrupted()) {
+					throw e;
+				}
+				ioRetried = true;
+				log.warn("[collect] Steam 요청 I/O 오류, {}s 뒤 한 번 다시 시도 path={} 사유={}: {}",
+						properties.ioRetryWait().toSeconds(), uri.getPath(),
+						e.getMostSpecificCause().getClass().getSimpleName(), e.getMessage());
+				sleep(properties.ioRetryWait(), "Steam I/O 오류 재시도 대기 중 인터럽트");
+				continue;
 			}
 
 			String path = uri.getPath();
@@ -181,7 +200,8 @@ public class SteamClient {
 			synchronized (this) {
 				blockedWait = blockedWait.plus(wait);
 			}
-			sleep(wait);
+			sleep(wait, "Steam 차단 대기 중 인터럽트");
+			retry++;
 		}
 	}
 
@@ -219,12 +239,12 @@ public class SteamClient {
 		}
 	}
 
-	private void sleep(Duration wait) {
+	private void sleep(Duration wait, String interruptedMessage) {
 		try {
 			sleeper.sleep(wait);
 		} catch (InterruptedException e) {
 			Thread.currentThread().interrupt();
-			throw new IllegalStateException("Steam 차단 대기 중 인터럽트", e);
+			throw new IllegalStateException(interruptedMessage, e);
 		}
 	}
 

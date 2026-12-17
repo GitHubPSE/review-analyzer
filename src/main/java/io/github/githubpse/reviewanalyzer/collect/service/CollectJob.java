@@ -13,6 +13,7 @@ import io.github.githubpse.reviewanalyzer.collect.parser.TopSellersParser;
 import io.github.githubpse.reviewanalyzer.collect.service.CollectDataWriter.RankedGame;
 import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -35,6 +36,7 @@ import org.springframework.stereotype.Component;
  *       한국 상점에 없는 앱(appdetails success=false), 설정의 제외 앱(excluded-app-ids), free-max-rank 위 밖의 무료 게임은
  *       순위를 기록하지 않고 넘어간다. 수집에 실패한 게임은 순위를 기록하고, 무료로 알려진 게임이 아니면 유료 한 자리로 센다.</li>
  *   <li>수집이 끝나면 이번에 고른 게임에 게임만 센 번호(1부터 빈칸 없이)를 순위로 기록하고, 나머지는 순위를 비운다.
+ *       순위 시각은 저장한 때가 아니라 상점 순위를 받기 시작한 시각이다.
  *       번호를 차지하지 않는 줄이 있어도 목록에 빈칸이 생기지 않는다.</li>
  * </ol>
  * 순위에 들지 못한 게임은 아무것도 수집하지 않는다. 다시 순위에 들면 그날부터 다시 수집한다.
@@ -104,6 +106,9 @@ public class CollectJob {
 	/** 상점 순위를 먼저 모두 받은 뒤 위에서부터 수집하고, 상점에서 받은 순위였으면 기록한다 */
 	private void collectRanked(Counter top) {
 		Ranking ranking = loadRanking();
+		if (interrupted()) {
+			return;
+		}
 		log.info("[collect] 시작 수집목표=유료 게임 {}개 + 무료는 {}위 안 ({} {}개, 최대 {}번째 줄)", topGames, freeMaxRank,
 				ranking.fromStore() ? "상점 순위" : "마지막 순위", ranking.ranks().size(), maxRank);
 
@@ -125,7 +130,8 @@ public class CollectJob {
 			log.warn("[collect] 상점 순위 {}번째 줄 안에서 유료 게임을 {}개만 찾음 (목표 {}개)", maxRank, top.paidSlots, topGames);
 		}
 		if (ranking.fromStore()) {
-			writer.updateStoreRanks(selected, clock.instant());
+			// 순위 시각은 저장한 때가 아니라 Steam 에서 순위를 받기 시작한 때다(그 시점의 순위이므로)
+			writer.updateStoreRanks(selected, ranking.rankedAt());
 		}
 	}
 
@@ -190,9 +196,13 @@ public class CollectJob {
 
 	/** 상점 순위를 받는다. 한 페이지라도 실패하면 마지막으로 기록된 순위(DB)를 쓴다. 차단이면 멈춘다. */
 	private Ranking loadRanking() {
+		Instant startedAt = clock.instant();
 		List<StoreRank> ranks = fetchStoreRanking();
 		if (ranks != null) {
-			return new Ranking(ranks, true);
+			return new Ranking(ranks, true, startedAt);
+		}
+		if (Thread.currentThread().isInterrupted()) {
+			return new Ranking(List.of(), false, null);   // 멈출 것이므로 마지막 순위를 읽지 않는다
 		}
 		List<StoreRank> last = gameRepository.findRanked().stream()
 				.map(g -> new StoreRank(g.getStoreRank(), g.getSteamAppId()))   // 마지막 순위 번호를 줄 번호 대신 쓴다
@@ -200,7 +210,7 @@ public class CollectJob {
 		if (last.isEmpty()) {
 			log.error("[collect] 마지막 순위도 없음. 오늘은 수집할 게임이 없다");
 		}
-		return new Ranking(last, false);
+		return new Ranking(last, false, null);
 	}
 
 	/**
@@ -217,6 +227,9 @@ public class CollectJob {
 			} catch (SteamBlockedException e) {
 				throw e;   // 차단이면 마지막 순위로 이어 가지 않고 멈춘다
 			} catch (Exception e) {
+				if (Thread.currentThread().isInterrupted()) {
+					return null;   // 실패가 아니라 인터럽트다. "인터럽트로 중단" 한 줄은 부르는 쪽이 남긴다
+				}
 				log.warn("[collect] 상점 순위 {}위부터 받기 실패, 마지막 순위로 수집 (순위는 바꾸지 않음) 사유={}: {}",
 						start + 1, e.getClass().getSimpleName(), e.getMessage());
 				return null;
@@ -265,6 +278,9 @@ public class CollectJob {
 			log.warn("[collect] {} 건너뜀 appId={} 사유=응답 형식 이상: {}", takeSlot(counter, !knownFree),
 					game.getSteamAppId(), e.getMessage());
 		} catch (Exception e) {
+			if (Thread.currentThread().isInterrupted()) {
+				return null;   // 실패가 아니라 인터럽트다(실패 수에 넣지 않음). "인터럽트로 중단" 한 줄은 반복문이 남긴다
+			}
 			counter.failed++;
 			log.warn("[collect] {} 실패 appId={} 사유={}: {}", takeSlot(counter, !knownFree),
 					game.getSteamAppId(), e.getClass().getSimpleName(), e.getMessage(), e);
@@ -303,8 +319,11 @@ public class CollectJob {
 		static final Slot NONE = new Slot(null);
 	}
 
-	/** fromStore 가 false 면 상점 순위를 받지 못해 마지막으로 기록된 순위(DB)로 대신한 것이다 */
-	private record Ranking(List<StoreRank> ranks, boolean fromStore) {
+	/**
+	 * fromStore 가 false 면 상점 순위를 받지 못해 마지막으로 기록된 순위(DB)로 대신한 것이다(순위를 기록하지 않는다).
+	 * rankedAt 은 상점 순위를 받기 시작한 시각이다(fromStore 가 false 면 null).
+	 */
+	private record Ranking(List<StoreRank> ranks, boolean fromStore, Instant rankedAt) {
 	}
 
 	/**

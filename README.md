@@ -89,8 +89,8 @@ LLM 분석은 기본으로 꺼져 있습니다(`ANALYSIS_ENABLED=false`). 켜려
 | 메서드 | 경로 | 설명 |
 |---|---|---|
 | GET | `/api/games` | Steam 최고 인기 순위 목록 (`includeFree=false`면 유료 게임만) |
-| GET | `/api/games/{id}` | 게임 상세, 최근 가격, 90일 가격 추이 |
-| GET | `/api/games/{id}/reviews?cursor=&size=` | 한국어 리뷰, 도움이 됨 많은 순. 다음 페이지는 `nextCursor` |
+| GET | `/api/games/{id}` | 게임 상세, 순위(무료 포함·유료), 최근 가격, 90일 가격 추이. 순위 밖 게임은 `ranked=false`와 바뀌지 않는 정보만 |
+| GET | `/api/games/{id}/reviews?sort=&cursor=&size=` | 점수에 쓰는 한국어 리뷰. `sort=recent`(최신순, 기본)·`helpful`(도움이 됨 순). 다음 페이지는 `nextCursor` |
 | GET | `/api/games/{id}/aspects` | 항목별 리뷰 분석 집계 (언급 수·긍정 비율·등급, 난이도·분량은 가장 많은 값) |
 
 성공은 `{"success": true, "data": ...}`, 실패는 `{"code": ..., "message": ...}`입니다.

@@ -4,11 +4,14 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.method;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
+import static org.springframework.test.web.client.response.MockRestResponseCreators.withException;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withStatus;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
 
 import io.github.githubpse.reviewanalyzer.collect.config.SteamProperties;
 import io.github.githubpse.reviewanalyzer.collect.exception.SteamBlockedException;
+import java.io.IOException;
+import java.net.http.HttpTimeoutException;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
@@ -16,6 +19,9 @@ import java.util.Map;
 import java.util.Set;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
@@ -23,6 +29,7 @@ import org.springframework.http.MediaType;
 import org.springframework.test.web.client.MockRestServiceServer;
 import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.HttpServerErrorException;
+import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClient;
 
 /**
@@ -37,13 +44,14 @@ class SteamClientTest {
 	private MockRestServiceServer server;
 	private SteamClient client;
 	private final List<Duration> waits = new ArrayList<>();
+	private SteamProperties properties;
 
 	@BeforeEach
 	void setUp() {
 		RestClient.Builder builder = RestClient.builder();
 		server = MockRestServiceServer.bindTo(builder).build();
-		SteamProperties properties = new SteamProperties("https://store.example", "https://api.example",
-				Duration.ofSeconds(1), Duration.ofSeconds(1), Duration.ZERO,
+		properties = new SteamProperties("https://store.example", "https://api.example",
+				Duration.ofSeconds(1), Duration.ofSeconds(1), Duration.ZERO, Duration.ofSeconds(5),
 				new SteamProperties.Block(List.of(Duration.ofSeconds(5), Duration.ofSeconds(15), Duration.ofSeconds(45)),
 						Duration.ofSeconds(60)),
 				new SteamProperties.Collect(false, "-", false, 50, 100, 300, 50, Set.of(), Set.of(),
@@ -211,6 +219,65 @@ class SteamClientTest {
 
 		assertThat(waits).isEmpty();
 		assertThat(client.blockStats().responses()).isZero();
+		server.verify();
+	}
+
+	@Test
+	@ExtendWith(OutputCaptureExtension.class)
+	void IO_오류가_나면_5초_쉬고_한_번_다시_시도해_성공하면_응답을_돌려준다(CapturedOutput output) {
+		server.expect(requestTo(APPDETAILS)).andRespond(withException(new IOException("Request cancelled")));
+		server.expect(requestTo(APPDETAILS)).andRespond(withSuccess("{}", MediaType.APPLICATION_JSON));
+
+		assertThat(client.fetchAppDetails(1245620)).isEqualTo("{}");
+		assertThat(waits).containsExactly(Duration.ofSeconds(5));
+		// 차단 재시도와 섞지 않는다
+		assertThat(client.blockStats()).isEqualTo(new SteamClient.BlockStats(0, Duration.ZERO));
+		assertThat(output).contains("[collect] Steam 요청 I/O 오류, 5s 뒤 한 번 다시 시도 path=/api/appdetails 사유=IOException: ")
+				.contains("Request cancelled");
+		server.verify();
+	}
+
+	@Test
+	void IO_오류가_두_번_나면_더_시도하지_않고_오류를_던진다() {
+		server.expect(requestTo(APPDETAILS)).andRespond(withException(new IOException("Request cancelled")));
+		server.expect(requestTo(APPDETAILS)).andRespond(withException(new HttpTimeoutException("request timed out")));
+
+		assertThatThrownBy(() -> client.fetchAppDetails(1245620)).isInstanceOf(ResourceAccessException.class);
+		assertThat(waits).containsExactly(Duration.ofSeconds(5));
+		server.verify();
+	}
+
+	@Test
+	void IO_오류_재시도를_기다리는_중_인터럽트되면_다시_시도하지_않는다() {
+		RestClient.Builder builder = RestClient.builder();
+		MockRestServiceServer interruptedServer = MockRestServiceServer.bindTo(builder).build();
+		SteamClient interrupted = new SteamClient(builder.build(), properties, wait -> {
+			throw new InterruptedException();
+		});
+		interruptedServer.expect(requestTo(APPDETAILS)).andRespond(withException(new IOException("Request cancelled")));
+
+		try {
+			assertThatThrownBy(() -> interrupted.fetchAppDetails(1245620)).isInstanceOf(IllegalStateException.class);
+			assertThat(Thread.currentThread().isInterrupted()).isTrue();
+		} finally {
+			Thread.interrupted();   // 다른 테스트로 인터럽트 표시가 번지지 않게 지운다
+		}
+		interruptedServer.verify();   // 요청은 한 번뿐이다
+	}
+
+	@Test
+	void 인터럽트로_난_IO_오류는_다시_시도하지_않는다() {
+		server.expect(requestTo(APPDETAILS)).andRespond(request -> {
+			Thread.currentThread().interrupt();
+			throw new IOException("Request was interrupted");
+		});
+
+		try {
+			assertThatThrownBy(() -> client.fetchAppDetails(1245620)).isInstanceOf(ResourceAccessException.class);
+		} finally {
+			Thread.interrupted();
+		}
+		assertThat(waits).isEmpty();
 		server.verify();
 	}
 

@@ -17,31 +17,53 @@ public interface ReviewRepository extends JpaRepository<Review, Long> {
 
 	Slice<Review> findByGameIdOrderByWrittenAtDesc(Long gameId, Pageable pageable);
 
-	/**
-	 * 리뷰 목록 첫 페이지. 도움이 됨(votes_up) 많은 순, 같으면 id 큰 순.
+	/*
+	 * 리뷰 목록(화면): 박스 안 리뷰만, 정렬마다 첫 페이지와 커서 다음 페이지.
 	 * 다음 페이지가 있는지 알 수 있게 호출하는 쪽에서 limit 를 1 크게 준다.
-	 * 인덱스 idx_review_game_lang_votes (game_id, language, votes_up DESC, id DESC) 를 탄다.
+	 * 박스 안은 게임당 최대 500행이라 박스 부분 인덱스(idx_review_game_in_box)로 고른 뒤 정렬한다. 정렬 전용 인덱스는 두지 않는다.
+	 * 행 비교 (a, id) < (?, ?) 는 JPQL 로 쓸 수 없어 네이티브 쿼리다.
 	 */
+
+	/** 최신순(written_at DESC, id DESC) 첫 페이지 */
 	@Query(value = """
 			SELECT * FROM review
-			WHERE game_id = :gameId AND language = :language
+			WHERE game_id = :gameId AND language = :language AND in_box
+			ORDER BY written_at DESC, id DESC
+			LIMIT :limit
+			""", nativeQuery = true)
+	List<Review> findBoxRecentFirst(@Param("gameId") Long gameId, @Param("language") String language,
+			@Param("limit") int limit);
+
+	/** 최신순, 커서(마지막으로 받은 리뷰의 written_at, id) 다음부터 */
+	@Query(value = """
+			SELECT * FROM review
+			WHERE game_id = :gameId AND language = :language AND in_box
+			  AND (written_at, id) < (:writtenAt, :id)
+			ORDER BY written_at DESC, id DESC
+			LIMIT :limit
+			""", nativeQuery = true)
+	List<Review> findBoxRecentAfter(@Param("gameId") Long gameId, @Param("language") String language,
+			@Param("writtenAt") Instant writtenAt, @Param("id") long id, @Param("limit") int limit);
+
+	/** 도움이 됨 순(votes_up DESC, id DESC) 첫 페이지 */
+	@Query(value = """
+			SELECT * FROM review
+			WHERE game_id = :gameId AND language = :language AND in_box
 			ORDER BY votes_up DESC, id DESC
 			LIMIT :limit
 			""", nativeQuery = true)
-	List<Review> findFirstKeysetPage(@Param("gameId") Long gameId, @Param("language") String language,
+	List<Review> findBoxHelpfulFirst(@Param("gameId") Long gameId, @Param("language") String language,
 			@Param("limit") int limit);
 
-	/**
-	 * 커서(마지막으로 받은 리뷰의 votes_up, id) 다음부터. 행 비교 (votes_up, id) < (?, ?) 는 JPQL 로 쓸 수 없어 네이티브 쿼리다.
-	 */
+	/** 도움이 됨 순, 커서(마지막으로 받은 리뷰의 votes_up, id) 다음부터 */
 	@Query(value = """
 			SELECT * FROM review
-			WHERE game_id = :gameId AND language = :language
+			WHERE game_id = :gameId AND language = :language AND in_box
 			  AND (votes_up, id) < (:votesUp, :id)
 			ORDER BY votes_up DESC, id DESC
 			LIMIT :limit
 			""", nativeQuery = true)
-	List<Review> findKeysetPageAfter(@Param("gameId") Long gameId, @Param("language") String language,
+	List<Review> findBoxHelpfulAfter(@Param("gameId") Long gameId, @Param("language") String language,
 			@Param("votesUp") int votesUp, @Param("id") long id, @Param("limit") int limit);
 
 	/**
