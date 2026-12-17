@@ -1,20 +1,32 @@
 import { useInfiniteQuery } from '@tanstack/react-query'
 import { ExternalLink } from 'lucide-react'
 import { useEffect } from 'react'
+import { useSearchParams } from 'react-router'
 import { reviewsQuery } from '@/api/queries'
+import type { ReviewSort } from '@/api/types'
 import { ErrorMessage } from '@/components/layout/StatusMessages'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import { ReviewItem } from './ReviewItem'
 import { useInView } from './useInView'
 
+/** 최신순이 기본이라 URL에는 도움순일 때만 ?sort=helpful을 남긴다 */
+const SORT_PARAM = 'sort'
+
+const SORT_OPTIONS: { value: ReviewSort; label: string }[] = [
+  { value: 'recent', label: '최신순' },
+  { value: 'helpful', label: '도움순' },
+]
+
 /**
- * 한국어 리뷰 목록, 도움이 됨 많은 순. 목록 끝에 가까워지면 다음 페이지를 받는다(무한 스크롤).
- * 데이터 출처(Steam)와 Steam 리뷰 페이지 링크를 함께 둔다.
+ * 항목별 분석에 쓰는 한국어 리뷰 목록. 최신순(기본)·도움순을 고를 수 있고, 목록 끝에 가까워지면 다음 페이지를 받는다(무한 스크롤).
+ * 정렬을 바꾸면 첫 페이지부터 다시 받는다. 데이터 출처(Steam)와 Steam 리뷰 페이지 링크를 함께 둔다.
  */
 export function ReviewSection({ gameId, steamAppId }: { gameId: number; steamAppId: number }) {
-  const query = useInfiniteQuery(reviewsQuery(gameId))
+  const [searchParams, setSearchParams] = useSearchParams()
+  const sort: ReviewSort = searchParams.get(SORT_PARAM) === 'helpful' ? 'helpful' : 'recent'
+  const query = useInfiniteQuery(reviewsQuery(gameId, sort))
   const { hasNextPage, isFetchingNextPage, isFetchNextPageError, fetchNextPage } = query
   const reviews = query.data?.pages.flatMap((page) => page.reviews) ?? []
   // 응답이 오기 전에도 링크를 보여 줄 수 있도록 앱 ID로 만든다(백엔드 steamReviewsUrl과 같은 주소)
@@ -30,13 +42,39 @@ export function ReviewSection({ gameId, steamAppId }: { gameId: number; steamApp
     }
   }, [sentinel.inView, hasNextPage, isFetchingNextPage, isFetchNextPageError, fetchNextPage])
 
+  function changeSort(next: ReviewSort) {
+    setSearchParams(
+      (params) => {
+        if (next === 'recent') params.delete(SORT_PARAM)
+        else params.set(SORT_PARAM, next)
+        return params
+      },
+      { replace: true },
+    )
+  }
+
   return (
     <Card>
       <CardHeader>
         <CardTitle>
           <h2>유저 리뷰</h2>
         </CardTitle>
-        <CardDescription>Steam 한국어 리뷰 · 도움이 됨 상위 리뷰 기준</CardDescription>
+        <CardDescription>Steam 한국어 리뷰 · 항목별 분석에 쓰는 리뷰</CardDescription>
+        <CardAction>
+          <div className="flex gap-1" role="group" aria-label="리뷰 정렬">
+            {SORT_OPTIONS.map((option) => (
+              <Button
+                key={option.value}
+                size="sm"
+                variant={sort === option.value ? 'secondary' : 'ghost'}
+                aria-pressed={sort === option.value}
+                onClick={() => changeSort(option.value)}
+              >
+                {option.label}
+              </Button>
+            ))}
+          </div>
+        </CardAction>
       </CardHeader>
       <CardContent>
         <div className="divide-y" aria-busy={query.isPending || isFetchingNextPage}>

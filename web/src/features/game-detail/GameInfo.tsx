@@ -5,8 +5,10 @@ import { Button } from '@/components/ui/button'
 import { GameImage } from '@/features/games/GameImage'
 import { KoreanSupportBadges } from '@/features/games/KoreanSupportBadges'
 import { StoreRankBadge } from '@/features/games/StoreRankBadge'
+import { formatRankedAt } from '@/lib/format'
 import { decodeHtmlEntities } from '@/lib/text'
 
+/** 상세 머리: 이미지, 이름, 순위(무료 포함·유료)와 기준 시각, 소개, 출시일, 한국어 지원, 상점 링크. 순위 안 게임용 */
 export function GameInfo({ game }: { game: GameDetail }) {
   return (
     <section className="grid gap-6 md:grid-cols-[minmax(0,460px)_1fr]">
@@ -19,18 +21,10 @@ export function GameInfo({ game }: { game: GameDetail }) {
           {game.status === 'COLLECTING' && <Badge variant="outline">수집 중</Badge>}
           {game.comingSoon && <Badge variant="secondary">출시 예정</Badge>}
         </div>
-        {game.storeRank !== null ? (
+        {game.storeRank !== null && (
           <p className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
-            <StoreRankBadge rank={game.storeRank} />
-          </p>
-        ) : game.free ? (
-          <p className="text-sm text-muted-foreground">
-            무료 게임은 Steam 최고 인기 순위 상위권일 때만 목록에 보여 주고, 지금은 그 밖이라 리뷰를 더 이상 갱신하지
-            않습니다.
-          </p>
-        ) : (
-          <p className="text-sm text-muted-foreground">
-            현재 Steam 최고 인기 순위의 유료 TOP 밖이라 목록에 보이지 않고, 정보·가격·리뷰를 더 이상 갱신하지 않습니다.
+            <StoreRankBadge rank={game.storeRank} paidRank={game.paidRank} />
+            {game.storeRankedAt && <span className="text-xs">{formatRankedAt(game.storeRankedAt)} 기준</span>}
           </p>
         )}
         {game.shortDescription && (

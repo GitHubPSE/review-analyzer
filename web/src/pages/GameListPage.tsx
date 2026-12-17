@@ -3,7 +3,7 @@ import { useSearchParams } from 'react-router'
 import { gamesQuery } from '@/api/queries'
 import { ErrorMessage } from '@/components/layout/StatusMessages'
 import { GameCard, GameCardSkeleton } from '@/features/games/GameCard'
-import { formatInstantDate, latestInstant } from '@/lib/format'
+import { formatRankedAt, latestInstant } from '@/lib/format'
 
 /** 무료 포함이 기본이라(Steam 상점 화면과 같게) URL에는 껐을 때만 ?free=0을 남긴다 */
 const FREE_PARAM = 'free'
@@ -13,7 +13,7 @@ export function GameListPage() {
   const includeFree = searchParams.get(FREE_PARAM) !== '0'
   const query = useQuery(gamesQuery(includeFree))
   const rankedAt = query.data ? latestInstant(query.data.map((g) => g.storeRankedAt)) : null
-  const rankedDate = rankedAt ? formatInstantDate(rankedAt) : null
+  const rankedDate = rankedAt ? formatRankedAt(rankedAt) : null
 
   function toggleFree(checked: boolean) {
     setSearchParams(

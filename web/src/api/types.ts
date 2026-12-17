@@ -48,7 +48,7 @@ export interface GameSummary {
   rank: number | null
   /** Steam 상점(한국) "최고 인기" 순위를 게임만 센 번호(1부터 빈칸 없음). 제외 앱·비게임 등은 번호를 차지하지 않는다 */
   storeRank: number | null
-  /** 순위를 반영한 시각(ISO, UTC). 목록 제목 옆 "기준 날짜" */
+  /** 순위를 반영한 시각(ISO, UTC). 목록 제목 옆 "기준 시각" */
   storeRankedAt: string | null
   /** 무료 게임이거나 가격 이력이 없으면 null */
   price: Price | null
@@ -77,15 +77,27 @@ export interface GameDetail {
   totalReviews: number | null
   /** ISO-8601 시각(UTC) */
   lastSyncedAt: string | null
-  /** Steam 상점(한국) "최고 인기" 순위. 현재 수집 대상 순위 밖이면 null */
+  /**
+   * false 면 오늘 수집 대상 순위 밖이다. 바뀌지 않는 정보(이름·소개·이미지·출시일·무료·한국어 지원·상점 링크)만 오고
+   * 순위·가격·가격 추이·Steam 평가는 null 이나 빈 값이다
+   */
+  ranked: boolean
+  /** Steam 상점(한국) "최고 인기" 순위(무료 포함). 순위 밖이면 null */
   storeRank: number | null
+  /** 유료 게임만 센 순위(목록에서 유료만 볼 때의 화면 순위와 같다). 무료 게임이나 순위 밖이면 null */
+  paidRank: number | null
+  /** 순위 기준 시각(ISO, UTC). 순위를 받기 시작한 시각이고, 순위 밖이면 마지막으로 순위에 든 시각 */
+  storeRankedAt: string | null
   storeUrl: string
   price: Price | null
   /** 최근 90일 일별 가격, 날짜 오름차순. 무료 게임이면 비어 있다 */
   priceHistory: Price[]
 }
 
-/** review.dto.ReviewResponse. 한국어 리뷰만 온다 */
+/** 리뷰 목록 정렬. recent: 최신순(기본), helpful: 도움이 됨 순 */
+export type ReviewSort = 'recent' | 'helpful'
+
+/** review.dto.ReviewResponse. 박스 안(항목별 분석에 쓰는) 한국어 리뷰만 온다 */
 export interface Review {
   id: number
   positive: boolean
@@ -100,7 +112,7 @@ export interface Review {
 
 /**
  * review.dto.ReviewPageResponse. 키셋(커서) 페이지네이션, 전체 개수는 주지 않는다.
- * nextCursor는 해석하지 않고 다음 요청에 그대로 넘긴다. null이면 마지막 페이지다
+ * nextCursor는 해석하지 않고 같은 정렬의 다음 요청에 그대로 넘긴다(정렬마다 커서가 다르다). null이면 마지막 페이지다
  */
 export interface ReviewPage {
   reviews: Review[]
