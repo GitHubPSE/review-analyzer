@@ -1,18 +1,15 @@
-import { useInfiniteQuery } from '@tanstack/react-query'
+import { keepPreviousData, useInfiniteQuery } from '@tanstack/react-query'
 import { ExternalLink } from 'lucide-react'
-import { useEffect } from 'react'
-import { useSearchParams } from 'react-router'
+import { useEffect, useState } from 'react'
 import { reviewsQuery } from '@/api/queries'
 import type { ReviewSort } from '@/api/types'
 import { ErrorMessage } from '@/components/layout/StatusMessages'
 import { Button } from '@/components/ui/button'
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
+import { cn } from '@/lib/utils'
 import { ReviewItem } from './ReviewItem'
 import { useInView } from './useInView'
-
-/** 최신순이 기본이라 URL에는 도움순일 때만 ?sort=helpful을 남긴다 */
-const SORT_PARAM = 'sort'
 
 const SORT_OPTIONS: { value: ReviewSort; label: string }[] = [
   { value: 'recent', label: '최신순' },
@@ -21,13 +18,16 @@ const SORT_OPTIONS: { value: ReviewSort; label: string }[] = [
 
 /**
  * 항목별 분석에 쓰는 한국어 리뷰 목록. 최신순(기본)·도움순을 고를 수 있고, 목록 끝에 가까워지면 다음 페이지를 받는다(무한 스크롤).
- * 정렬을 바꾸면 첫 페이지부터 다시 받는다. 데이터 출처(Steam)와 Steam 리뷰 페이지 링크를 함께 둔다.
+ * 정렬을 바꾸면 첫 페이지부터 다시 받는다. 정렬은 잠깐 보는 선택이라 주소에 남기지 않고(새로고침하면 최신순),
+ * 새 목록이 올 때까지 이전 목록을 보여 줘 높이가 줄며 화면이 튀지 않게 한다. 게임이 바뀌면 부모가 key 로 새로 만든다.
+ * 데이터 출처(Steam)와 Steam 리뷰 페이지 링크를 함께 둔다.
  */
 export function ReviewSection({ gameId, steamAppId }: { gameId: number; steamAppId: number }) {
-  const [searchParams, setSearchParams] = useSearchParams()
-  const sort: ReviewSort = searchParams.get(SORT_PARAM) === 'helpful' ? 'helpful' : 'recent'
-  const query = useInfiniteQuery(reviewsQuery(gameId, sort))
-  const { hasNextPage, isFetchingNextPage, isFetchNextPageError, fetchNextPage } = query
+  const [sort, setSort] = useState<ReviewSort>('recent')
+  const query = useInfiniteQuery({ ...reviewsQuery(gameId, sort), placeholderData: keepPreviousData })
+  const { isPlaceholderData, isFetchingNextPage, isFetchNextPageError, fetchNextPage } = query
+  // 이전 정렬의 목록을 보여 주는 동안에는 다음 페이지를 받지 않는다(라이브러리도 false를 주지만 명시)
+  const hasNextPage = query.hasNextPage && !isPlaceholderData
   const reviews = query.data?.pages.flatMap((page) => page.reviews) ?? []
   // 응답이 오기 전에도 링크를 보여 줄 수 있도록 앱 ID로 만든다(백엔드 steamReviewsUrl과 같은 주소)
   const steamReviewsUrl =
@@ -41,17 +41,6 @@ export function ReviewSection({ gameId, steamAppId }: { gameId: number; steamApp
       void fetchNextPage()
     }
   }, [sentinel.inView, hasNextPage, isFetchingNextPage, isFetchNextPageError, fetchNextPage])
-
-  function changeSort(next: ReviewSort) {
-    setSearchParams(
-      (params) => {
-        if (next === 'recent') params.delete(SORT_PARAM)
-        else params.set(SORT_PARAM, next)
-        return params
-      },
-      { replace: true },
-    )
-  }
 
   return (
     <Card>
@@ -68,7 +57,7 @@ export function ReviewSection({ gameId, steamAppId }: { gameId: number; steamApp
                 size="sm"
                 variant={sort === option.value ? 'secondary' : 'ghost'}
                 aria-pressed={sort === option.value}
-                onClick={() => changeSort(option.value)}
+                onClick={() => setSort(option.value)}
               >
                 {option.label}
               </Button>
@@ -77,7 +66,10 @@ export function ReviewSection({ gameId, steamAppId }: { gameId: number; steamApp
         </CardAction>
       </CardHeader>
       <CardContent>
-        <div className="divide-y" aria-busy={query.isPending || isFetchingNextPage}>
+        <div
+          className={cn('divide-y transition-opacity', isPlaceholderData && 'opacity-60')}
+          aria-busy={query.isPending || isPlaceholderData || isFetchingNextPage}
+        >
           {query.isPending && <ReviewListSkeleton />}
           {query.isError && !isFetchNextPageError && (
             <div className="py-4">

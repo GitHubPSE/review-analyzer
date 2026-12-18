@@ -4,6 +4,7 @@ import {
   formatLocalDate,
   formatPlaytime,
   formatRankedAt,
+  formatRankedDate,
   latestInstant,
   formatWon,
   positiveRatio,
@@ -47,6 +48,21 @@ describe('formatRankedAt', () => {
 
   it('한 자리 월·일은 앞에 0을 붙이지 않는다', () => {
     expect(formatRankedAt('2026-03-04T21:05:00Z')).toBe('3.5 06:05')
+  })
+})
+
+describe('formatRankedDate', () => {
+  it('UTC 시각을 KST 월.일로 바꾸고 시각은 뺀다', () => {
+    expect(formatRankedDate('2026-12-12T05:07:00Z')).toBe('12.12')
+  })
+
+  it('UTC 전날 15시 이후는 KST 다음 날이다(자정 넘김)', () => {
+    expect(formatRankedDate('2026-12-11T15:00:00Z')).toBe('12.12')
+    expect(formatRankedDate('2026-12-11T14:59:00Z')).toBe('12.11')
+  })
+
+  it('연말 UTC 시각은 KST 새해 1.1이 된다', () => {
+    expect(formatRankedDate('2026-12-31T16:00:00Z')).toBe('1.1')
   })
 })
 

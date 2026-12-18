@@ -1,12 +1,11 @@
-import { ArrowLeft, ExternalLink } from 'lucide-react'
-import { Link } from 'react-router'
+import { ExternalLink } from 'lucide-react'
 import type { GameDetail } from '@/api/types'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { GameImage } from '@/features/games/GameImage'
 import { KoreanSupportBadges } from '@/features/games/KoreanSupportBadges'
-import { formatRankedAt } from '@/lib/format'
+import { formatRankedDate } from '@/lib/format'
 import { decodeHtmlEntities } from '@/lib/text'
 
 /**
@@ -20,18 +19,9 @@ export function UnrankedGame({ game }: { game: GameDetail }) {
       <Alert role="status">
         <AlertTitle>오늘 순위에서 빠진 게임</AlertTitle>
         <AlertDescription>
-          {game.storeRankedAt && `${formatRankedAt(game.storeRankedAt)} 순위까지 Steam 최고 인기에 들어 있었어요. `}
+          {game.storeRankedAt && `${formatRankedDate(game.storeRankedAt)} 순위까지 Steam 최고 인기에 들어 있었어요. `}
           순위 밖 게임은 가격·평가·리뷰를 더 이상 갱신하지 않아 보여 드리지 않아요.
         </AlertDescription>
-        {/* 설명 안의 링크 밑줄 스타일을 받지 않도록 버튼은 설명 밖에 둔다 */}
-        <div className="mt-2">
-          <Button variant="outline" size="sm" asChild>
-            <Link to="/">
-              <ArrowLeft data-icon="inline-start" aria-hidden />
-              목록으로
-            </Link>
-          </Button>
-        </div>
       </Alert>
       <section className="grid gap-6 md:grid-cols-[minmax(0,460px)_1fr]">
         <GameImage src={game.headerImageUrl} alt="" className="rounded-xl" />
