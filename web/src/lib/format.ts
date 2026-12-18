@@ -51,6 +51,11 @@ export function formatRankedAt(instant: string): string {
   return `${parts.month}.${parts.day} ${parts.hour}:${parts.minute}`
 }
 
+/** 순위에 든 날짜. ISO-8601 시각(UTC)을 KST "월.일"(예: "12.12")로 바꾼다. 보는 기기의 시간대와 관계없다 */
+export function formatRankedDate(instant: string): string {
+  return formatRankedAt(instant).split(' ')[0]
+}
+
 /** ISO 시각 중 가장 늦은 값. 하나도 없으면 null */
 export function latestInstant(instants: (string | null)[]): string | null {
   let latest: string | null = null
