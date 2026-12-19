@@ -100,6 +100,8 @@ class ReviewBoxCollectTest {
 		CLOCK.now = DAY1;
 		reviewRepository.deleteAllInBatch();
 		priceHistoryRepository.deleteAllInBatch();
+		jdbcTemplate.update("DELETE FROM game_genre");
+		jdbcTemplate.update("DELETE FROM game_category");
 		gameRepository.deleteAllInBatch();
 		gameRepository.save(Game.register(APP));
 		givenStore(APP);

@@ -14,6 +14,8 @@
 
 DELETE FROM review WHERE game_id IN (SELECT id FROM game WHERE steam_app_id IN (1245620, 1086940, 413150, 730, 1091500));
 DELETE FROM game_price_history WHERE game_id IN (SELECT id FROM game WHERE steam_app_id IN (1245620, 1086940, 413150, 730, 1091500));
+DELETE FROM game_genre WHERE game_id IN (SELECT id FROM game WHERE steam_app_id IN (1245620, 1086940, 413150, 730, 1091500));
+DELETE FROM game_category WHERE game_id IN (SELECT id FROM game WHERE steam_app_id IN (1245620, 1086940, 413150, 730, 1091500));
 DELETE FROM game WHERE steam_app_id IN (1245620, 1086940, 413150, 730, 1091500);
 
 INSERT INTO game (steam_app_id, name, short_description, header_image_url, korean_text_supported, korean_voice_supported,

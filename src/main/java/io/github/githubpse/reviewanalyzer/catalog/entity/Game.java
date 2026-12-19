@@ -9,10 +9,13 @@ import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.List;
 import java.util.Objects;
 import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 
 /**
  * 추적 대상 게임. 등록 시에는 steamAppId 만 있고, 나머지 필드는 수집 배치가 채운다.
@@ -55,6 +58,18 @@ public class Game extends BaseTimeEntity {
 
 	@Column(name = "is_free")
 	private Boolean free;
+
+	/** 개발사, 응답 순서대로. 회사 이름 안에 쉼표가 있어 이어 붙이지 않고 배열(TEXT[])로 둔다 */
+	@JdbcTypeCode(SqlTypes.ARRAY)
+	@Column(columnDefinition = "text[]")
+	private List<String> developers;
+
+	/** 배급사, 응답 순서대로(TEXT[]) */
+	@JdbcTypeCode(SqlTypes.ARRAY)
+	@Column(columnDefinition = "text[]")
+	private List<String> publishers;
+
+	private Integer metacriticScore;
 
 	private Integer reviewScore;
 
@@ -110,6 +125,13 @@ public class Game extends BaseTimeEntity {
 		this.releaseDate = releaseDate;
 		this.comingSoon = comingSoon;
 		this.free = free;
+	}
+
+	/** 개발사·배급사·메타크리틱 점수. 응답에 없으면 null 로 덮는다(다른 정보 필드와 같이 예전 값을 남기지 않는다) */
+	public void updateCredits(List<String> developers, List<String> publishers, Integer metacriticScore) {
+		this.developers = developers == null ? null : List.copyOf(developers);
+		this.publishers = publishers == null ? null : List.copyOf(publishers);
+		this.metacriticScore = metacriticScore;
 	}
 
 	public void updateReviewSummary(Integer reviewScore, Integer totalPositive,

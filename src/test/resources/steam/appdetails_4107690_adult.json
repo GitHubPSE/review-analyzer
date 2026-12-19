@@ -5,6 +5,8 @@
       "type": "game",
       "name": "Sample Adult Game",
       "steam_appid": 4107690,
+      "genres": [{"id": "25", "description": "어드벤처"}],
+      "categories": [{"id": 2, "description": "싱글 플레이어"}],
       "is_free": false,
       "short_description": "성인 전용 성적 콘텐츠가 있는 게임(테스트용 축약 응답).",
       "header_image": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/4107690/header.jpg",

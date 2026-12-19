@@ -5,6 +5,8 @@
       "type": "application",
       "name": "Sample Utility",
       "steam_appid": 730,
+      "genres": [{"id": "57", "description": "유틸리티"}],
+      "categories": [{"id": 2, "description": "싱글 플레이어"}],
       "is_free": false,
       "short_description": "게임이 아닌 소프트웨어 샘플.",
       "supported_languages": "영어, 한국어",
