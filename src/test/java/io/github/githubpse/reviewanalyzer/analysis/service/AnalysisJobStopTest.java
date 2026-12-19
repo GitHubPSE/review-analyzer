@@ -53,7 +53,8 @@ class AnalysisJobStopTest {
 		AnalysisJob.Result result = job(new AnalysisProperties.FailureStop(4, 20), freeLock())
 				.run("테스트", DEADLINE, Integer.MAX_VALUE);
 
-		assertThat(result).isEqualTo(new AnalysisJob.Result(0, 4, 100, AnalysisJob.StopReason.FAILURE_RATE));
+		assertThat(result).usingRecursiveComparison().ignoringFields("elapsed")
+				.isEqualTo(new AnalysisJob.Result(0, 4, 100, AnalysisJob.StopReason.FAILURE_RATE, Duration.ZERO));
 		then(analyzer).should(times(2)).analyze(anyList(), any());
 	}
 
@@ -69,7 +70,8 @@ class AnalysisJobStopTest {
 		AnalysisJob.Result result = job(new AnalysisProperties.FailureStop(4, 40), freeLock())
 				.run("테스트", DEADLINE, Integer.MAX_VALUE);
 
-		assertThat(result).isEqualTo(new AnalysisJob.Result(6, 2, 100, AnalysisJob.StopReason.FAILURE_RATE));
+		assertThat(result).usingRecursiveComparison().ignoringFields("elapsed")
+				.isEqualTo(new AnalysisJob.Result(6, 2, 100, AnalysisJob.StopReason.FAILURE_RATE, Duration.ZERO));
 		then(analyzer).should(times(4)).analyze(anyList(), any());
 	}
 

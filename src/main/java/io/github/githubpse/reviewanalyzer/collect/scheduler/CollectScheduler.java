@@ -1,12 +1,18 @@
 package io.github.githubpse.reviewanalyzer.collect.scheduler;
 
+import io.github.githubpse.reviewanalyzer.analysis.service.AnalysisJob;
 import io.github.githubpse.reviewanalyzer.analysis.service.AnalysisRunner;
 import io.github.githubpse.reviewanalyzer.collect.config.SteamProperties;
 import io.github.githubpse.reviewanalyzer.collect.service.CollectJob;
-import io.github.githubpse.reviewanalyzer.review.service.ReviewRetentionService;
 import io.github.githubpse.reviewanalyzer.collect.service.CollectLock;
 import io.github.githubpse.reviewanalyzer.global.lock.AdvisoryLock;
+import io.github.githubpse.reviewanalyzer.global.notify.OpsNotifier;
+import io.github.githubpse.reviewanalyzer.review.service.ReviewRetentionService;
+import java.time.Clock;
+import java.time.Instant;
 import java.util.Optional;
+import java.util.function.Consumer;
+import java.util.function.Supplier;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
@@ -21,6 +27,8 @@ import org.springframework.stereotype.Component;
  * steam.collect.run-on-startup=true 면 기동 직후 같은 순서로 한 번 더 돈다(수동 수집).
  * 수집·보관 정리는 수집 잠금(DB advisory lock)을 잡은 뒤에만 한다. 다른 실행(수동 수집 컨테이너 포함)이 잡고 있으면 건너뛴다.
  * 분석은 수집 잠금을 푼 뒤 분석 잠금으로 따로 막는다. steam.collect.enabled=false 면 등록되지 않는다.
+ * 한 바퀴가 끝나면 운영 알림으로 요약 1통을 보내고, 사람이 손대야 하는 실패는 그 자리에서 바로 보낸다.
+ * 알림이 실패해도 다음 단계는 돈다.
  */
 @Slf4j
 @Component
@@ -32,37 +40,24 @@ public class CollectScheduler {
 	private final AnalysisRunner analysisRunner;
 	private final SteamProperties properties;
 	private final CollectLock lock;
+	private final OpsNotifier notifier;
+	private final Clock clock;
 
 	public CollectScheduler(CollectJob collectJob, ReviewRetentionService reviewRetentionService,
-			AnalysisRunner analysisRunner, SteamProperties properties, CollectLock lock) {
+			AnalysisRunner analysisRunner, SteamProperties properties, CollectLock lock, OpsNotifier notifier,
+			Clock clock) {
 		this.collectJob = collectJob;
 		this.reviewRetentionService = reviewRetentionService;
 		this.analysisRunner = analysisRunner;
 		this.properties = properties;
 		this.lock = lock;
+		this.notifier = notifier;
+		this.clock = clock;
 	}
 
 	@Scheduled(cron = "${steam.collect.cron}", zone = "Asia/Seoul")
 	public void collect() {
-		Optional<AdvisoryLock.Held> held;
-		try {
-			held = lock.tryAcquire();
-		} catch (Exception e) {
-			log.error("[collect] 잠금 확인 실패로 이번 실행은 건너뜀 사유={}", e.getMessage(), e);
-			return;
-		}
-		if (held.isEmpty()) {
-			log.warn("[collect] 다른 수집이 실행 중이라 이번 실행은 건너뜀(수동 수집 포함)");
-			return;
-		}
-		try (AdvisoryLock.Held ignored = held.get()) {
-			collectAndClean();
-		}
-		try {
-			analysisRunner.runAfterCollect();
-		} catch (Exception e) {
-			log.error("[analysis] 예상하지 못한 오류로 중단", e);
-		}
+		run(false);
 	}
 
 	@EventListener(ApplicationReadyEvent.class)
@@ -71,20 +66,83 @@ public class CollectScheduler {
 			return;
 		}
 		log.info("[collect] 수동 수집 시작 TOP {}", properties.collect().topGames());
-		Thread.ofPlatform().name("collect-manual").start(this::collect);
+		Thread.ofPlatform().name("collect-manual").start(() -> run(true));
 	}
 
-	private void collectAndClean() {
+	private void run(boolean manual) {
+		Instant startedAt = clock.instant();
+		Optional<AdvisoryLock.Held> held;
 		try {
-			collectJob.run();
+			held = lock.tryAcquire();
+		} catch (Exception e) {
+			log.error("[collect] 잠금 확인 실패로 이번 실행은 건너뜀 사유={}", e.getMessage(), e);
+			notify(notifier::failure, () -> OpsMessages.lockFailed(clock.instant(), e));
+			return;
+		}
+		if (held.isEmpty()) {
+			log.warn("[collect] 다른 수집이 실행 중이라 이번 실행은 건너뜀(수동 수집 포함)");
+			return;
+		}
+		DailyReport.Step<CollectJob.Result> collected;
+		DailyReport.Step<Integer> cleaned;
+		try (AdvisoryLock.Held ignored = held.get()) {
+			collected = runCollect();
+			cleaned = runRetention();
+		}
+		DailyReport.Step<Optional<AnalysisJob.Result>> analyzed = runAnalysis();
+		notify(notifier::dailySummary,
+				() -> OpsMessages.dailySummary(new DailyReport(manual, startedAt, collected, cleaned, analyzed)));
+	}
+
+	private DailyReport.Step<CollectJob.Result> runCollect() {
+		try {
+			CollectJob.Result result = collectJob.run();
+			if (result.blocked()) {
+				notify(notifier::failure, () -> OpsMessages.blocked(clock.instant()));
+			}
+			return DailyReport.Step.ok(result);
 		} catch (Exception e) {
 			// 수집이 중간에 멈춰도 정리는 따로 돌린다(서로 데이터를 기다리지 않는다)
 			log.error("[collect] 예상하지 못한 오류로 중단", e);
+			notify(notifier::failure, () -> OpsMessages.collectError(clock.instant(), e));
+			return DailyReport.Step.failed(e);
 		}
+	}
+
+	private DailyReport.Step<Integer> runRetention() {
 		try {
-			reviewRetentionService.deleteExpired();
+			return DailyReport.Step.ok(reviewRetentionService.deleteExpired());
 		} catch (Exception e) {
 			log.error("[retention] 실패", e);
+			notify(notifier::failure, () -> OpsMessages.retentionError(clock.instant(), e));
+			return DailyReport.Step.failed(e);
+		}
+	}
+
+	private DailyReport.Step<Optional<AnalysisJob.Result>> runAnalysis() {
+		try {
+			Optional<AnalysisJob.Result> result = analysisRunner.runAfterCollect();
+			result.ifPresent(r -> {
+				if (r.stopReason() == AnalysisJob.StopReason.FAILURE_RATE) {
+					notify(notifier::failure, () -> OpsMessages.analysisFailureRate(clock.instant(), r));
+				} else if (r.stopReason() == AnalysisJob.StopReason.ERROR) {
+					notify(notifier::failure, () -> OpsMessages.analysisOllamaError(clock.instant()));
+				}
+			});
+			return DailyReport.Step.ok(result);
+		} catch (Exception e) {
+			log.error("[analysis] 예상하지 못한 오류로 중단", e);
+			notify(notifier::failure, () -> OpsMessages.analysisError(clock.instant(), e));
+			return DailyReport.Step.failed(e);
+		}
+	}
+
+	/** 문구 만들기나 알림 구현이 예외를 던져도 다음 단계가 돌게 여기서 한 번 더 막는다 */
+	private static void notify(Consumer<String> send, Supplier<String> message) {
+		try {
+			send.accept(message.get());
+		} catch (RuntimeException e) {
+			log.warn("[notify] 알림 호출 실패 종류={}", e.getClass().getSimpleName());
 		}
 	}
 }

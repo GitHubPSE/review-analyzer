@@ -30,6 +30,12 @@ management:
 app:
   cors:
     allowed-origins: []
+  notify:
+    # 운영 알림 Discord 채널 웹훅 주소. 비밀값이라 운영 서버 .env.prod 에만 둔다. 비우면 알림이 꺼진다
+    discord-webhook-url: ${DISCORD_WEBHOOK_URL:}
+    # 알림 요청 연결·응답 제한 시간. 짧게 두고 실패해도 다시 보내지 않는다
+    connect-timeout: 3s
+    read-timeout: 5s
 
 steam:
   store-base-url: https://store.steampowered.com

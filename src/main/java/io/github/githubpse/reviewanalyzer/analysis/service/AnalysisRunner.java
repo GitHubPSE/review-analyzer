@@ -3,6 +3,7 @@ package io.github.githubpse.reviewanalyzer.analysis.service;
 import io.github.githubpse.reviewanalyzer.analysis.config.AnalysisProperties;
 import java.time.Clock;
 import java.time.Instant;
+import java.util.Optional;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
@@ -30,16 +31,17 @@ public class AnalysisRunner {
 		this.clock = clock;
 	}
 
-	/** 수집 → 정리 뒤에 부른다 */
-	public void runAfterCollect() {
+	/** 수집 → 정리 뒤에 부른다. 분석이 꺼져 있으면(analysis.enabled=false) 돌지 않고 비어 있다 */
+	public Optional<AnalysisJob.Result> runAfterCollect() {
 		if (!properties.enabled()) {
-			return;
+			return Optional.empty();
 		}
 		AnalysisJob.Result result = analysisJob.run("수집 뒤", deadline(), properties.maxReviewsPerRun());
 		if (result.stopReason() == AnalysisJob.StopReason.LIMIT) {
 			log.info("[analysis] 실행 상한 도달 상한={}건 남음={}건 (다음 실행에서 이어서)",
 					properties.maxReviewsPerRun(), result.remaining());
 		}
+		return Optional.of(result);
 	}
 
 	/** 예전 프롬프트 버전 분석 삭제(수동). analysis.enabled 와 상관없이 돈다 */

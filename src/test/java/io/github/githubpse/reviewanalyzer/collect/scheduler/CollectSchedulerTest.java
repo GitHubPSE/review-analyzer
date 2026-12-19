@@ -1,34 +1,59 @@
 package io.github.githubpse.reviewanalyzer.collect.scheduler;
 
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.BDDMockito.willThrow;
+import static org.mockito.Mockito.atLeast;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.timeout;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 
+import io.github.githubpse.reviewanalyzer.analysis.service.AnalysisJob;
 import io.github.githubpse.reviewanalyzer.analysis.service.AnalysisRunner;
 import io.github.githubpse.reviewanalyzer.collect.config.SteamProperties;
 import io.github.githubpse.reviewanalyzer.collect.service.CollectJob;
 import io.github.githubpse.reviewanalyzer.collect.service.CollectLock;
+import io.github.githubpse.reviewanalyzer.collect.service.ReviewQualityStats;
 import io.github.githubpse.reviewanalyzer.global.lock.AdvisoryLock;
+import io.github.githubpse.reviewanalyzer.global.notify.OpsNotifier;
 import io.github.githubpse.reviewanalyzer.review.service.ReviewRetentionService;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
+import org.springframework.dao.DataAccessResourceFailureException;
 
-/** 수동 수집(run-on-startup)과 수집 잠금으로 겹침을 막는지 확인한다(잠금 자체는 AdvisoryLock 테스트가 실제 DB 로 확인) */
+/**
+ * 수동 수집(run-on-startup)과 수집 잠금으로 겹침을 막는지(잠금 자체는 AdvisoryLock 테스트가 실제 DB 로 확인),
+ * 한 바퀴가 끝나면 요약 1통, 사람이 손대야 하는 실패는 즉시 알림을 보내고 알림이 실패해도 다음 단계가 도는지 확인한다.
+ */
 class CollectSchedulerTest {
 
 	CollectJob collectJob = mock(CollectJob.class);
 	ReviewRetentionService retention = mock(ReviewRetentionService.class);
 	AnalysisRunner analysisRunner = mock(AnalysisRunner.class);
 	CollectLock lock = mock(CollectLock.class);
+	OpsNotifier notifier = mock(OpsNotifier.class);
+	/** 2026-12-19 01:00 KST */
+	Clock clock = Clock.fixed(Instant.parse("2026-12-18T16:00:00Z"), ZoneOffset.UTC);
 
 	@BeforeEach
 	void freeLock() {
 		given(lock.tryAcquire()).willAnswer(invocation -> Optional.of(mock(AdvisoryLock.Held.class)));
+		given(collectJob.run()).willReturn(collectResult(false));
+		given(retention.deleteExpired()).willReturn(3);
+		given(analysisRunner.runAfterCollect()).willReturn(Optional.of(analysisResult(AnalysisJob.StopReason.DONE)));
 	}
 
 	@Test
@@ -79,12 +104,163 @@ class CollectSchedulerTest {
 		order.verify(analysisRunner).runAfterCollect();
 	}
 
+	// ---- 운영 알림 ----
+
+	@Test
+	void 정상_한_바퀴면_분석까지_끝난_뒤_요약_1통만_보낸다() {
+		scheduler(false).collect();
+
+		InOrder order = inOrder(analysisRunner, notifier);
+		order.verify(analysisRunner).runAfterCollect();
+		order.verify(notifier).dailySummary(anyString());
+		verify(notifier, never()).failure(anyString());
+		assertThat(summary()).startsWith("✅ 일일 요약 12-19 (정기)\n").contains("분석: 다 끝남");
+	}
+
+	@Test
+	void 분석이_꺼져_있으면_정리_뒤에_요약을_보낸다() {
+		given(analysisRunner.runAfterCollect()).willReturn(Optional.empty());
+
+		scheduler(false).collect();
+
+		InOrder order = inOrder(retention, notifier);
+		order.verify(retention).deleteExpired();
+		order.verify(notifier).dailySummary(anyString());
+		assertThat(summary()).endsWith("정리: 삭제 3건\n분석: 꺼짐");
+	}
+
+	@Test
+	void 수동_수집도_요약을_보내고_제목에_수동_수집을_붙인다() {
+		scheduler(true).collectOnStartup();
+
+		verify(notifier, timeout(2000)).dailySummary(anyString());
+		assertThat(summary()).startsWith("✅ 일일 요약 12-19 (수동 수집)");
+	}
+
+	@Test
+	void 수집_중_예외면_즉시_알리고_정리와_분석을_이어서_돌린_뒤_요약에도_남긴다() {
+		given(collectJob.run()).willThrow(new IllegalStateException("내부 경로 /secret"));
+
+		scheduler(false).collect();
+
+		assertThat(failures()).containsExactly("❌ 수집 실패 12-19 01:00 · 예상하지 못한 오류로 중단 (IllegalStateException)");
+		verify(retention).deleteExpired();
+		verify(analysisRunner).runAfterCollect();
+		assertThat(summary()).startsWith("❌").contains("수집: 실패(IllegalStateException)").doesNotContain("/secret");
+	}
+
+	@Test
+	void 차단으로_수집이_멈추면_즉시_알리고_요약에도_남긴다() {
+		given(collectJob.run()).willReturn(collectResult(true));
+
+		scheduler(false).collect();
+
+		assertThat(failures()).containsExactly("❌ 수집 중단 12-19 01:00 · 차단 응답이 계속돼 오늘 수집을 멈춤 (기존 데이터로 운영)");
+		assertThat(summary()).startsWith("❌").contains("⛔ 차단이 계속돼 오늘 수집 중단");
+	}
+
+	@Test
+	void 보관_정리가_실패하면_즉시_알리고_분석은_돈다() {
+		given(retention.deleteExpired()).willThrow(new DataAccessResourceFailureException("db"));
+
+		scheduler(false).collect();
+
+		assertThat(failures()).containsExactly(
+				"❌ 보관 정리 실패 12-19 01:00 · 오래된 리뷰를 지우지 못함 (DataAccessResourceFailureException)");
+		verify(analysisRunner).runAfterCollect();
+		assertThat(summary()).contains("정리: 실패(DataAccessResourceFailureException)");
+	}
+
+	@Test
+	void 분석이_실패율로_멈추면_즉시_알리고_요약에도_남긴다() {
+		given(analysisRunner.runAfterCollect()).willReturn(Optional.of(analysisResult(AnalysisJob.StopReason.FAILURE_RATE)));
+
+		scheduler(false).collect();
+
+		assertThat(failures()).containsExactly("❌ 분석 중단 12-19 01:00 · 최근 실패율이 기준을 넘어 멈춤 (성공 10 · 실패 2)");
+		assertThat(summary()).startsWith("❌").contains("분석: 실패율");
+	}
+
+	@Test
+	void Ollama_요청이_실패해_분석이_멈추면_즉시_알린다() {
+		given(analysisRunner.runAfterCollect()).willReturn(Optional.of(analysisResult(AnalysisJob.StopReason.ERROR)));
+
+		scheduler(false).collect();
+
+		assertThat(failures()).containsExactly("❌ 분석 중단 12-19 01:00 · Ollama 요청이 실패해 멈춤");
+		assertThat(summary()).startsWith("❌");
+	}
+
+	@Test
+	void 분석_중_예외면_즉시_알리고_요약에도_남긴다() {
+		given(analysisRunner.runAfterCollect()).willThrow(new NullPointerException());
+
+		scheduler(false).collect();
+
+		assertThat(failures()).containsExactly("❌ 분석 실패 12-19 01:00 · 예상하지 못한 오류로 중단 (NullPointerException)");
+		assertThat(summary()).contains("분석: 실패(NullPointerException)");
+	}
+
+	@Test
+	void 잠금_확인이_실패하면_즉시_알림만_보내고_요약은_보내지_않는다() {
+		given(lock.tryAcquire()).willThrow(new IllegalStateException("[collect] 잠금을 확인하지 못했습니다"));
+
+		scheduler(false).collect();
+
+		assertThat(failures()).containsExactly(
+				"❌ 수집 건너뜀 12-19 01:00 · 잠금 확인 실패로 이번 실행을 건너뜀 (IllegalStateException)");
+		verify(notifier, never()).dailySummary(anyString());
+	}
+
+	@Test
+	void 다른_수집이_돌고_있으면_알림을_보내지_않는다() {
+		given(lock.tryAcquire()).willReturn(Optional.empty());
+
+		scheduler(false).collect();
+
+		verifyNoInteractions(notifier);
+	}
+
+	@Test
+	void 알림_구현이_예외를_던져도_정리와_분석이_이어서_돈다() {
+		given(collectJob.run()).willThrow(new IllegalStateException());
+		willThrow(new IllegalStateException("알림 실패")).given(notifier).failure(anyString());
+		willThrow(new IllegalStateException("알림 실패")).given(notifier).dailySummary(anyString());
+
+		scheduler(false).collect();
+
+		verify(retention).deleteExpired();
+		verify(analysisRunner).runAfterCollect();
+		verify(notifier, times(1)).dailySummary(anyString());
+	}
+
+	private String summary() {
+		ArgumentCaptor<String> message = ArgumentCaptor.forClass(String.class);
+		verify(notifier, times(1)).dailySummary(message.capture());
+		return message.getValue();
+	}
+
+	private List<String> failures() {
+		ArgumentCaptor<String> message = ArgumentCaptor.forClass(String.class);
+		verify(notifier, atLeast(0)).failure(message.capture());
+		return message.getAllValues();
+	}
+
+	private static CollectJob.Result collectResult(boolean blocked) {
+		return new CollectJob.Result(10, 1, 0, blocked, 0, 2, blocked ? 9 : 0, Duration.ofMinutes(5), true,
+				new ReviewQualityStats());
+	}
+
+	private static AnalysisJob.Result analysisResult(AnalysisJob.StopReason stop) {
+		return new AnalysisJob.Result(10, 2, 5, stop, Duration.ofMinutes(30));
+	}
+
 	private CollectScheduler scheduler(boolean runOnStartup) {
 		SteamProperties properties = mock(SteamProperties.class);
 		SteamProperties.Collect collect = mock(SteamProperties.Collect.class);
 		given(properties.collect()).willReturn(collect);
 		given(collect.runOnStartup()).willReturn(runOnStartup);
 		given(collect.topGames()).willReturn(10);
-		return new CollectScheduler(collectJob, retention, analysisRunner, properties, lock);
+		return new CollectScheduler(collectJob, retention, analysisRunner, properties, lock, notifier, clock);
 	}
 }
