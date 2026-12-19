@@ -2,7 +2,8 @@ name: review-analyzer
 
 services:
   postgres:
-    image: 'postgres:16.4'
+    # 운영(compose.prod.yaml)과 같은 태그. OS(bookworm)까지 고정해 정렬 규칙이 바뀌지 않게 한다
+    image: 'postgres:16.16-bookworm'
     environment:
       - 'POSTGRES_DB=${DB_NAME}'
       - 'POSTGRES_USER=${DB_USER}'

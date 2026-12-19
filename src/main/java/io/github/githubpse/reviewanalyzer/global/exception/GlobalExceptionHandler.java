@@ -1,8 +1,11 @@
 package io.github.githubpse.reviewanalyzer.global.exception;
 
 import io.github.githubpse.reviewanalyzer.global.common.ErrorResponse;
+import jakarta.servlet.http.HttpServletRequest;
 import lombok.extern.slf4j.Slf4j;
 import java.nio.charset.StandardCharsets;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.HttpStatusCode;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.validation.FieldError;
@@ -65,13 +68,46 @@ public class GlobalExceptionHandler {
 		return respond(ErrorCode.METHOD_NOT_ALLOWED, ErrorCode.METHOD_NOT_ALLOWED.defaultMessage());
 	}
 
+	/**
+	 * 위에서 따로 잡지 않은 Spring MVC 의 요청 오류(406, 415, 필수 파라미터 없음 등, 상태를 들고 있는 예외).
+	 * 상태는 예외가 정한 그대로 돌려준다. 밖에서 요청만으로 ERROR 로그를 늘릴 수 없게 4xx 는 WARN 한 줄만 남기고,
+	 * 요청 값·예외 메시지는 찍지 않는다.
+	 */
+	private ResponseEntity<ErrorResponse> handleSpringError(Exception ex, HttpStatusCode status,
+			HttpServletRequest request) {
+		if (status.is5xxServerError()) {
+			log.error("[api] 처리되지 않은 예외", ex);
+			return respond(status, ErrorCode.INTERNAL_SERVER_ERROR, ErrorCode.INTERNAL_SERVER_ERROR.defaultMessage());
+		}
+		log.warn("[api] 요청 오류 종류={} 상태={} 메서드={} 경로={}", ex.getClass().getSimpleName(), status.value(),
+				request.getMethod(), request.getRequestURI());
+		if (status.value() == HttpStatus.NOT_ACCEPTABLE.value()) {
+			// 클라이언트가 JSON 을 받지 않겠다고 했으므로 본문 없이 상태만 돌려준다
+			return ResponseEntity.status(status).build();
+		}
+		if (status.value() == HttpStatus.UNSUPPORTED_MEDIA_TYPE.value()) {
+			return respond(ErrorCode.UNSUPPORTED_MEDIA_TYPE, ErrorCode.UNSUPPORTED_MEDIA_TYPE.defaultMessage());
+		}
+		return respond(status, ErrorCode.INVALID_REQUEST,
+				ErrorCode.INVALID_REQUEST.defaultMessage() + " (상태 " + status.value() + ")");
+	}
+
+	/** 진짜 버그는 500 + ERROR. 상태를 들고 있는 Spring 예외만 따로 보낸다(인터페이스라 @ExceptionHandler 로 직접 못 잡는다) */
 	@ExceptionHandler(Exception.class)
-	public ResponseEntity<ErrorResponse> handleException(Exception ex) {
+	public ResponseEntity<ErrorResponse> handleException(Exception ex, HttpServletRequest request) {
+		if (ex instanceof org.springframework.web.ErrorResponse spring) {
+			return handleSpringError(ex, spring.getStatusCode(), request);
+		}
 		log.error("[api] 처리되지 않은 예외", ex);
 		return respond(ErrorCode.INTERNAL_SERVER_ERROR, ErrorCode.INTERNAL_SERVER_ERROR.defaultMessage());
 	}
 
 	private ResponseEntity<ErrorResponse> respond(ErrorCode code, String message) {
-		return ResponseEntity.status(code.status()).contentType(JSON_UTF8).body(ErrorResponse.of(code.name(), message));
+		return respond(code.status(), code, message);
+	}
+
+	/** 상태가 ErrorCode 의 기본 상태와 다를 때(그 밖의 4xx 를 INVALID_REQUEST 로 묶을 때) */
+	private ResponseEntity<ErrorResponse> respond(HttpStatusCode status, ErrorCode code, String message) {
+		return ResponseEntity.status(status).contentType(JSON_UTF8).body(ErrorResponse.of(code.name(), message));
 	}
 }

@@ -3,6 +3,8 @@
 # 인자로 "now"를 주면 한 번만 백업하고 끝난다: docker compose ... run --rm backup now
 # 접속 정보는 PGHOST, PGDATABASE, PGUSER, PGPASSWORD 환경변수로 받는다.
 set -euo pipefail
+# DB 전체가 든 파일이라 주인만 읽게 한다(새 파일 0600, 새 폴더 0700)
+umask 077
 
 BACKUP_DIR=/backups
 BACKUP_TIME="${BACKUP_TIME:-06:30}"
