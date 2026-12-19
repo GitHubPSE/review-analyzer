@@ -34,9 +34,12 @@ class ExposedEndpointsTest {
 
 	@Test
 	void actuator_는_health_만_열려_있다() {
-		assertThat(mvc.get().uri("/actuator/health")).hasStatusOk();
+		assertThat(mvc.get().uri("/actuator/health")).hasStatusOk()
+				.hasHeader("X-Content-Type-Options", "nosniff")
+				.hasHeader("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'");
 		assertThat(mvc.get().uri("/actuator")).hasStatus(HttpStatus.NOT_FOUND);
-		for (String endpoint : new String[] {"env", "info", "metrics", "beans", "configprops", "mappings", "loggers"}) {
+		for (String endpoint : new String[] {"env", "info", "metrics", "beans", "configprops", "mappings", "loggers",
+				"heapdump", "threaddump", "shutdown"}) {
 			assertThat(mvc.get().uri("/actuator/" + endpoint)).as(endpoint).hasStatus(HttpStatus.NOT_FOUND);
 		}
 	}

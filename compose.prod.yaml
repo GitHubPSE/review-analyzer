@@ -10,7 +10,9 @@ x-logging: &default-logging
 
 services:
   db:
-    image: postgres:16.4
+    # 마이너 버전만 올리고 OS(Debian 12 bookworm)는 고정한다. OS 가 바뀌면 문자열 정렬 규칙이 달라져 인덱스가 틀어질 수 있다.
+    # db 와 backup 은 같은 태그(pg_dump 가 서버보다 낮으면 안 됨). 올릴 때는 태그만 바꾸고 백업 → up -d → reindexdb 순서
+    image: postgres:16.16-bookworm
     restart: unless-stopped
     environment:
       POSTGRES_DB: ${DB_NAME:?DB_NAME 필요}
@@ -57,7 +59,8 @@ services:
     logging: *default-logging
 
   backup:
-    image: postgres:16.4
+    # db 와 같은 태그여야 한다(pg_dump 가 서버보다 낮으면 안 됨)
+    image: postgres:16.16-bookworm
     restart: unless-stopped
     depends_on:
       db:
