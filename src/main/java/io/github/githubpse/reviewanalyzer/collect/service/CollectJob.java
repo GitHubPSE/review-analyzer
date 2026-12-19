@@ -100,12 +100,14 @@ public class CollectJob {
 		if (top.noReviews > 0) {
 			log.warn("[collect] 도움순 리뷰 0건 게임={}개 (수집 완료로 기록하지 않고 다음 날 다시 시도)", top.noReviews);
 		}
-		return new Result(top.succeeded, top.skipped, top.failed, blocked, top.noReviews);
+		return new Result(top.succeeded, top.skipped, top.failed, blocked, top.noReviews,
+				top.free, blockStats.responses(), elapsed, top.rankingFromStore, top.quality);
 	}
 
 	/** 상점 순위를 먼저 모두 받은 뒤 위에서부터 수집하고, 상점에서 받은 순위였으면 기록한다 */
 	private void collectRanked(Counter top) {
 		Ranking ranking = loadRanking();
+		top.rankingFromStore = ranking.fromStore();
 		if (interrupted()) {
 			return;
 		}
@@ -312,6 +314,8 @@ public class CollectJob {
 		/** 순위 자리를 차지한 게임 수(실패 포함). 유료 자리가 top-games 개 차면 멈춘다 */
 		int paidSlots;
 		int freeSlots;
+		/** 상점 순위로 수집했는지(false 면 마지막 순위로 대신함). 순위를 받기 전에 멈췄으면 true 로 둔다 */
+		boolean rankingFromStore = true;
 	}
 
 	/** 순위를 기록할 게임(gameId). NONE 이면 기록하지 않는다 */
@@ -333,7 +337,13 @@ public class CollectJob {
 	 * @param failed            순위 게임 수집 실패
 	 * @param blocked           차단 응답이 계속돼 중간에 멈췄으면 true
 	 * @param noReviews         성공한 순위 게임 중 도움이 됨 순 차례에 리뷰를 0건 받은 게임 수(다음 날 다시 시도)
+	 * @param free              succeeded 중 무료 게임 수
+	 * @param blockResponses    차단 응답(429·403 등)을 받은 횟수
+	 * @param elapsed           수집 소요 시간
+	 * @param rankingFromStore  상점 순위로 수집했으면 true, 받지 못해 마지막 순위(DB)로 대신했으면 false
+	 * @param quality           받은 리뷰 수와 품질 기준 이유별 제외 수(완료 로그와 같은 값)
 	 */
-	public record Result(int succeeded, int skipped, int failed, boolean blocked, int noReviews) {
+	public record Result(int succeeded, int skipped, int failed, boolean blocked, int noReviews,
+			int free, int blockResponses, Duration elapsed, boolean rankingFromStore, ReviewQualityStats quality) {
 	}
 }

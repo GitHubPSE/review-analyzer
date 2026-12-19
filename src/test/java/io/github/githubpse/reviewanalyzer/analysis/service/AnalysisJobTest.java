@@ -1,5 +1,6 @@
 package io.github.githubpse.reviewanalyzer.analysis.service;
 
+import java.time.Duration;
 import static io.github.githubpse.reviewanalyzer.analysis.AnalysisFixtures.allStoryPositive;
 import static io.github.githubpse.reviewanalyzer.analysis.AnalysisFixtures.chatResponse;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -103,7 +104,8 @@ class AnalysisJobTest {
 	void TOP_순위가_높은_게임의_도움이_됨_많은_리뷰부터_묶어서_분석한다() {
 		AnalysisJob.Result result = analysisJob.run("테스트", LATER, Integer.MAX_VALUE);
 
-		assertThat(result).isEqualTo(new AnalysisJob.Result(4, 0, 0, AnalysisJob.StopReason.DONE));
+		assertThat(result).usingRecursiveComparison().ignoringFields("elapsed")
+				.isEqualTo(new AnalysisJob.Result(4, 0, 0, AnalysisJob.StopReason.DONE, Duration.ZERO));
 		assertThat(requests).containsExactly(
 				"Review 1:\nA-votes-50\n\nReview 2:\nA-votes-20",
 				"Review 1:\nA-votes-5\n\nReview 2:\nB-votes-90");
@@ -148,7 +150,8 @@ class AnalysisJobTest {
 
 		AnalysisJob.Result result = analysisJob.run("테스트", LATER, Integer.MAX_VALUE);
 
-		assertThat(result).isEqualTo(new AnalysisJob.Result(3, 0, 0, AnalysisJob.StopReason.DONE));
+		assertThat(result).usingRecursiveComparison().ignoringFields("elapsed")
+				.isEqualTo(new AnalysisJob.Result(3, 0, 0, AnalysisJob.StopReason.DONE, Duration.ZERO));
 		assertThat(String.join("", requests)).doesNotContain("A-votes-50");
 	}
 
@@ -176,7 +179,8 @@ class AnalysisJobTest {
 	void 최대_건수까지만_분석한다() {
 		AnalysisJob.Result result = analysisJob.run("시험 실행", LATER, 3);
 
-		assertThat(result).isEqualTo(new AnalysisJob.Result(3, 0, 1, AnalysisJob.StopReason.LIMIT));
+		assertThat(result).usingRecursiveComparison().ignoringFields("elapsed")
+				.isEqualTo(new AnalysisJob.Result(3, 0, 1, AnalysisJob.StopReason.LIMIT, Duration.ZERO));
 		assertThat(requests).hasSize(2);   // 3건을 읽어 2건 + 1건
 	}
 
@@ -184,7 +188,8 @@ class AnalysisJobTest {
 	void 마감이_지났으면_분석하지_않고_남겨_둔다() {
 		AnalysisJob.Result result = analysisJob.run("늦은 실행", NOW, Integer.MAX_VALUE);
 
-		assertThat(result).isEqualTo(new AnalysisJob.Result(0, 0, 4, AnalysisJob.StopReason.DEADLINE));
+		assertThat(result).usingRecursiveComparison().ignoringFields("elapsed")
+				.isEqualTo(new AnalysisJob.Result(0, 0, 4, AnalysisJob.StopReason.DEADLINE, Duration.ZERO));
 		assertThat(mockingDetails(ollamaClient).getInvocations()).isEmpty();
 	}
 
@@ -195,7 +200,8 @@ class AnalysisJobTest {
 
 		AnalysisJob.Result result = analysisJob.run("테스트", LATER, Integer.MAX_VALUE);
 
-		assertThat(result).isEqualTo(new AnalysisJob.Result(0, 0, 4, AnalysisJob.StopReason.ERROR));
+		assertThat(result).usingRecursiveComparison().ignoringFields("elapsed")
+				.isEqualTo(new AnalysisJob.Result(0, 0, 4, AnalysisJob.StopReason.ERROR, Duration.ZERO));
 		assertThat(analysisRepository.count()).isZero();
 	}
 
@@ -209,7 +215,8 @@ class AnalysisJobTest {
 
 		AnalysisJob.Result result = analysisJob.run("테스트", LATER, Integer.MAX_VALUE);
 
-		assertThat(result).isEqualTo(new AnalysisJob.Result(3, 1, 0, AnalysisJob.StopReason.DONE));
+		assertThat(result).usingRecursiveComparison().ignoringFields("elapsed")
+				.isEqualTo(new AnalysisJob.Result(3, 1, 0, AnalysisJob.StopReason.DONE, Duration.ZERO));
 		assertThat(jdbcTemplate.queryForObject("""
 				SELECT a.status FROM review_analysis a JOIN review r ON r.id = a.review_id WHERE r.content = 'A-votes-20'
 				""", String.class)).isEqualTo("FAILED");

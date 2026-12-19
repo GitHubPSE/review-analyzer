@@ -15,6 +15,7 @@ public final class LogTimes {
 	private static final DateTimeFormatter DATE_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss").withZone(ZONE);
 	private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("HH:mm").withZone(ZONE);
 	private static final DateTimeFormatter MONTH_DAY_TIME = DateTimeFormatter.ofPattern("MM-dd HH:mm").withZone(ZONE);
+	private static final DateTimeFormatter MONTH_DAY = DateTimeFormatter.ofPattern("MM-dd").withZone(ZONE);
 
 	private LogTimes() {
 	}
@@ -22,6 +23,16 @@ public final class LogTimes {
 	/** 예: 2026-12-17 07:20:00 */
 	public static String dateTime(Instant instant) {
 		return DATE_TIME.format(instant);
+	}
+
+	/** 예: 12-17 */
+	public static String monthDay(Instant instant) {
+		return MONTH_DAY.format(instant);
+	}
+
+	/** 예: 12-17 07:20 */
+	public static String monthDayTime(Instant instant) {
+		return MONTH_DAY_TIME.format(instant);
 	}
 
 	/** now 와 같은 날(한국 날짜)이면 "07:20", 다른 날이면 "12-18 07:20" */

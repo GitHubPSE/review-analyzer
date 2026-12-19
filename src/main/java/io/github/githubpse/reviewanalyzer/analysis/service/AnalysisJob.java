@@ -151,12 +151,12 @@ public class AnalysisJob {
 		}
 
 		long remaining = analysisRepository.countPending(version);
+		Duration elapsed = Duration.ofNanos(System.nanoTime() - startedAt);
 		log.info("[analysis] 완료 실행={} 끝난이유={} 성공={} 실패={} 실패율={}% 남음={} 요청={}회 입력={}토큰({}/s) 출력={}토큰({}/s) 소요={} mixed 무시={}",
 				trigger, stop.label, succeeded, failed, format(failureRate(succeeded, failed)), remaining, requests,
 				usage.promptTokens(), format(usage.promptTokensPerSecond()), usage.outputTokens(),
-				format(usage.outputTokensPerSecond()), formatElapsed(Duration.ofNanos(System.nanoTime() - startedAt)),
-				formatIgnored(ignoredMixed));
-		return new Result(succeeded, failed, remaining, stop);
+				format(usage.outputTokensPerSecond()), formatElapsed(elapsed), formatIgnored(ignoredMixed));
+		return new Result(succeeded, failed, remaining, stop, elapsed);
 	}
 
 	/** 묶음 나누기: batch-size 건 또는 본문 글자 수 합계 batch-max-chars 자 중 먼저 닿는 쪽까지 */
@@ -224,12 +224,18 @@ public class AnalysisJob {
 		StopReason(String label) {
 			this.label = label;
 		}
+
+		/** 로그·알림에 쓰는 짧은 이름(다 끝남, 상한 등) */
+		public String label() {
+			return label;
+		}
 	}
 
-	public record Result(int succeeded, int failed, long remaining, StopReason stopReason) {
+	/** @param elapsed 분석 소요 시간(잠금을 못 잡아 건너뛰었으면 0) */
+	public record Result(int succeeded, int failed, long remaining, StopReason stopReason, Duration elapsed) {
 
 		static Result skipped() {
-			return new Result(0, 0, -1, StopReason.SKIPPED);
+			return new Result(0, 0, -1, StopReason.SKIPPED, Duration.ZERO);
 		}
 	}
 }
