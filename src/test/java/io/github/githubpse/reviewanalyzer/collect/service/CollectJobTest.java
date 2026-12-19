@@ -109,6 +109,8 @@ class CollectJobTest {
 		CLOCK.set(NOW);
 		reviewRepository.deleteAllInBatch();
 		priceHistoryRepository.deleteAllInBatch();
+		jdbcTemplate.update("DELETE FROM game_genre");
+		jdbcTemplate.update("DELETE FROM game_category");
 		gameRepository.deleteAllInBatch();
 		gameRepository.saveAll(List.of(Game.register(1245620L), Game.register(730L)));
 
@@ -215,10 +217,55 @@ class CollectJobTest {
 		assertThat(app.isNonGame()).isTrue();
 		assertThat(app.getName()).isNull();
 		assertThat(app.getLastSyncedAt()).isNull();
+		assertThat(app.getDevelopers()).isNull();
+		assertThat(linkCount(app.getId())).isZero();   // 응답에 장르·카테고리가 있어도 저장하지 않는다
 		assertThat(priceHistoryRepository.findByGameIdOrderByCollectedDateDesc(app.getId())).isEmpty();
 		verify(steamClient, never()).fetchReviews(eq(730L), anyString(), any(), any(), anyString(), anyInt());
 		verify(steamClient, never()).fetchReviewSummary(eq(730L), any());
 		assertThat(gameRepository.findBySteamAppId(1245620L).orElseThrow().getAppType()).isEqualTo("game");
+	}
+
+	@Test
+	void 게임_정보와_함께_개발사_배급사_메타크리틱_장르_카테고리를_저장한다() {
+		givenEldenRing();
+		given(steamClient.fetchAppDetails(730L)).willReturn(read("appdetails_730_free.json"));
+
+		collectJob.run();
+
+		Game elden = gameRepository.findBySteamAppId(1245620L).orElseThrow();
+		assertThat(elden.getDevelopers()).containsExactly("FromSoftware, Inc.");
+		assertThat(elden.getPublishers()).containsExactly("FromSoftware, Inc.", "Bandai Namco Entertainment");
+		assertThat(elden.getMetacriticScore()).isEqualTo(94);
+		assertThat(genreNames(elden.getId())).containsExactly("액션", "RPG");
+		assertThat(categoryIds(elden.getId())).containsExactly(1, 2, 22);
+		Game cs2 = gameRepository.findBySteamAppId(730L).orElseThrow();
+		assertThat(cs2.getMetacriticScore()).isNull();
+		assertThat(categoryIds(cs2.getId())).containsExactly(1, 30, 51);   // 이름이 같아도 id 별로
+	}
+
+	@Test
+	void 다시_수집하면_장르_연결과_이름을_응답에_맞추고_사라진_필드는_비운다() {
+		givenEldenRing();
+		collectJob.run();
+		Long eldenId = gameRepository.findBySteamAppId(1245620L).orElseThrow().getId();
+
+		CLOCK.set(NOW.plus(Duration.ofDays(1)));
+		given(steamClient.fetchAppDetails(1245620L)).willReturn(read("appdetails_1245620.json")
+				.replace("      \"publishers\": [\"FromSoftware, Inc.\", \"Bandai Namco Entertainment\"],\n", "")
+				.replace("      \"metacritic\": {\"score\": 94, \"url\": \"https://www.metacritic.com/game/pc/elden-ring\"},\n", "")
+				.replace("{\"id\": \"1\", \"description\": \"액션\"}, {\"id\": \"3\", \"description\": \"RPG\"}",
+						"{\"id\": \"3\", \"description\": \"롤플레잉\"}, {\"id\": \"25\", \"description\": \"어드벤처\"}")
+				.replaceAll("\"categories\": \\[.*\\],\n", ""));
+		collectJob.run();
+
+		Game elden = gameRepository.findById(eldenId).orElseThrow();
+		assertThat(elden.getDevelopers()).containsExactly("FromSoftware, Inc.");
+		assertThat(elden.getPublishers()).isNull();
+		assertThat(elden.getMetacriticScore()).isNull();
+		assertThat(genreNames(eldenId)).containsExactly("롤플레잉", "어드벤처");
+		assertThat(categoryIds(eldenId)).isEmpty();
+		// 아무 게임도 쓰지 않게 된 이름표는 남긴다
+		assertThat(jdbcTemplate.queryForObject("SELECT name FROM genre WHERE id = 1", String.class)).isEqualTo("액션");
 	}
 
 	@Test
@@ -1078,6 +1125,7 @@ class CollectJobTest {
 		Game adult = gameRepository.findBySteamAppId(4107690L).orElseThrow();
 		assertThat(adult.getName()).isNull();
 		assertThat(adult.getStoreRank()).isNull();
+		assertThat(linkCount(adult.getId())).isZero();   // 응답에 장르·카테고리가 있어도 저장하지 않는다
 		assertThat(priceHistoryRepository.findByGameIdOrderByCollectedDateDesc(adult.getId())).isEmpty();
 		verify(steamClient, never()).fetchReviews(eq(4107690L), anyString(), any(), any(), anyString(), anyInt());
 		verify(steamClient, never()).fetchReviewSummary(eq(4107690L), any());
@@ -1139,6 +1187,21 @@ class CollectJobTest {
 
 	private Integer rankOf(long steamAppId) {
 		return gameRepository.findBySteamAppId(steamAppId).orElseThrow().getStoreRank();
+	}
+
+	private List<String> genreNames(Long gameId) {
+		return jdbcTemplate.queryForList("SELECT g.name FROM game_genre gg JOIN genre g ON g.id = gg.genre_id"
+				+ " WHERE gg.game_id = ? ORDER BY g.id", String.class, gameId);
+	}
+
+	private List<Integer> categoryIds(Long gameId) {
+		return jdbcTemplate.queryForList("SELECT category_id FROM game_category WHERE game_id = ? ORDER BY 1",
+				Integer.class, gameId);
+	}
+
+	private int linkCount(Long gameId) {
+		return jdbcTemplate.queryForObject("SELECT (SELECT count(*) FROM game_genre WHERE game_id = ?)"
+				+ " + (SELECT count(*) FROM game_category WHERE game_id = ?)", Integer.class, gameId, gameId);
 	}
 
 	private void givenEldenRing() {

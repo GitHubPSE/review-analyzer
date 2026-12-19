@@ -39,6 +39,32 @@ class GameRepositoryTest {
 	}
 
 	@Test
+	void 개발사_배급사는_TEXT_배열로_순서와_쉼표가_든_이름을_그대로_저장하고_읽는다() {
+		Game game = gameRepository.saveAndFlush(Game.register(999_009L));
+
+		game.updateCredits(List.of("FromSoftware, Inc."), List.of("FromSoftware, Inc.", "Bandai Namco Entertainment"), 94);
+		gameRepository.flush();
+		em.clear();
+
+		Game found = gameRepository.findBySteamAppId(999_009L).orElseThrow();
+		assertThat(found.getDevelopers()).containsExactly("FromSoftware, Inc.");
+		assertThat(found.getPublishers()).containsExactly("FromSoftware, Inc.", "Bandai Namco Entertainment");
+		assertThat(found.getMetacriticScore()).isEqualTo(94);
+		Object[] raw = (Object[]) em.createNativeQuery(
+				"SELECT array_length(publishers, 1), publishers[2] FROM game WHERE steam_app_id = 999009").getSingleResult();
+		assertThat(raw).containsExactly(2, "Bandai Namco Entertainment");
+
+		// 응답에서 사라지면 null 로 덮는다
+		found.updateCredits(null, null, null);
+		gameRepository.flush();
+		em.clear();
+		Game cleared = gameRepository.findBySteamAppId(999_009L).orElseThrow();
+		assertThat(cleared.getDevelopers()).isNull();
+		assertThat(cleared.getPublishers()).isNull();
+		assertThat(cleared.getMetacriticScore()).isNull();
+	}
+
+	@Test
 	void 수집_정보를_갱신하면_저장된다() {
 		Game game = gameRepository.saveAndFlush(Game.register(999_002L));
 		Instant syncedAt = Instant.now().truncatedTo(ChronoUnit.MICROS);

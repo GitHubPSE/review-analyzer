@@ -23,8 +23,7 @@ import lombok.NoArgsConstructor;
 @Entity
 @Table(name = "review",
 		indexes = {
-				@Index(name = "idx_review_game_written_at", columnList = "game_id, written_at DESC"),
-				@Index(name = "idx_review_game_lang_votes", columnList = "game_id, language, votes_up DESC, id DESC")
+				@Index(name = "idx_review_game_written_at", columnList = "game_id, written_at DESC")
 		})
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class Review {

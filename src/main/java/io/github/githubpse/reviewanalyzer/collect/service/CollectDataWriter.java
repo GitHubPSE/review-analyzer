@@ -5,11 +5,13 @@ import io.github.githubpse.reviewanalyzer.catalog.entity.Game;
 import io.github.githubpse.reviewanalyzer.catalog.entity.GamePriceHistory;
 import io.github.githubpse.reviewanalyzer.catalog.repository.GamePriceHistoryRepository;
 import io.github.githubpse.reviewanalyzer.catalog.repository.GameRepository;
+import io.github.githubpse.reviewanalyzer.catalog.repository.GameTagRepository;
 import io.github.githubpse.reviewanalyzer.collect.config.SteamProperties;
 import io.github.githubpse.reviewanalyzer.collect.dto.AppDetails;
 import io.github.githubpse.reviewanalyzer.collect.dto.PriceInfo;
 import io.github.githubpse.reviewanalyzer.collect.dto.ReviewItem;
 import io.github.githubpse.reviewanalyzer.collect.dto.ReviewSummary;
+import io.github.githubpse.reviewanalyzer.collect.dto.SteamTag;
 import io.github.githubpse.reviewanalyzer.review.entity.Review;
 import io.github.githubpse.reviewanalyzer.review.repository.ReviewRepository;
 import java.time.Instant;
@@ -32,15 +34,18 @@ import org.springframework.transaction.annotation.Transactional;
 public class CollectDataWriter {
 
 	private final GameRepository gameRepository;
+	private final GameTagRepository gameTagRepository;
 	private final GamePriceHistoryRepository priceHistoryRepository;
 	private final ReviewRepository reviewRepository;
 	private final ReviewAnalysisRepository reviewAnalysisRepository;
 	private final SteamProperties.Review reviewConfig;
 
-	public CollectDataWriter(GameRepository gameRepository, GamePriceHistoryRepository priceHistoryRepository,
+	public CollectDataWriter(GameRepository gameRepository, GameTagRepository gameTagRepository,
+			GamePriceHistoryRepository priceHistoryRepository,
 			ReviewRepository reviewRepository, ReviewAnalysisRepository reviewAnalysisRepository,
 			SteamProperties properties) {
 		this.gameRepository = gameRepository;
+		this.gameTagRepository = gameTagRepository;
 		this.priceHistoryRepository = priceHistoryRepository;
 		this.reviewRepository = reviewRepository;
 		this.reviewAnalysisRepository = reviewAnalysisRepository;
@@ -48,7 +53,8 @@ public class CollectDataWriter {
 	}
 
 	/**
-	 * 앱 종류를 기록하고, 게임이면 정보를 갱신한 뒤 유료 게임이면 오늘(collectedDate) 가격을 저장한다.
+	 * 앱 종류를 기록하고, 게임이면 정보(개발사·배급사·메타크리틱 점수, 장르·카테고리 연결 포함)를 갱신한 뒤
+	 * 유료 게임이면 오늘(collectedDate) 가격을 저장한다.
 	 * 비게임 앱은 종류만 기록하고 정보·가격은 저장하지 않는다.
 	 *
 	 * @return 가격 이력을 새로 저장했으면 true (비게임, 무료, 가격 정보 없음, 오늘 이미 저장됨이면 false)
@@ -64,6 +70,9 @@ public class CollectDataWriter {
 		game.updateDetails(details.name(), details.shortDescription(), details.headerImageUrl(),
 				details.koreanTextSupported(), details.koreanVoiceSupported(),
 				details.releaseDateText(), details.releaseDate(), details.comingSoon(), details.free());
+		game.updateCredits(details.developers(), details.publishers(), details.metacriticScore());
+		gameTagRepository.replaceGenres(gameId, namesById(details.genres()));
+		gameTagRepository.replaceCategories(gameId, namesById(details.categories()));
 
 		PriceInfo price = details.price();
 		if (Boolean.TRUE.equals(details.free()) || price == null) {
@@ -75,6 +84,13 @@ public class CollectDataWriter {
 		priceHistoryRepository.save(GamePriceHistory.of(game, price.currency(), price.initialPrice(),
 				price.finalPrice(), price.discountPercent(), collectedDate));
 		return true;
+	}
+
+	/** 응답 순서를 지킨 id → 이름. 파서가 같은 id 를 이미 하나로 줄였다 */
+	private static Map<Integer, String> namesById(List<SteamTag> tags) {
+		Map<Integer, String> result = new LinkedHashMap<>();
+		tags.forEach(tag -> result.put(tag.id(), tag.name()));
+		return result;
 	}
 
 	/**
