@@ -52,11 +52,14 @@ export function AspectAnalysisSection({ gameId }: { gameId: number }) {
 
 /**
  * 한 항목 = 두 층. 위: 이름 · 등급 배지 · 긍정 %, 아래: 막대 · 언급 수.
+ * 설명이 있는 항목은 이름 줄 바로 아래에 전체 폭으로 한 줄을 더한다(없으면 그 줄은 생기지 않는다).
  * "리뷰 부족" 행은 막대가 없어 한 층(이름 · 배지 · 언급 수)으로 둔다. 가운데 열이 남는 폭을 가져가 막대가 넓어진다.
  */
 const GRID_BASE = 'grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1.5'
 const ROW_GRID = `${GRID_BASE} [grid-template-areas:'name_badge_rate''bar_bar_mention']`
+const ROW_GRID_HINT = `${GRID_BASE} [grid-template-areas:'name_badge_rate''hint_hint_hint''bar_bar_mention']`
 const SHORT_ROW_GRID = `${GRID_BASE} [grid-template-areas:'name_badge_mention']`
+const SHORT_ROW_GRID_HINT = `${GRID_BASE} [grid-template-areas:'name_badge_mention''hint_hint_hint']`
 
 function AspectList({ summary }: { summary: AspectSummary }) {
   const aspects = presentRatingAspects(summary.aspects)
@@ -66,23 +69,23 @@ function AspectList({ summary }: { summary: AspectSummary }) {
   return (
     <ul className="divide-y">
       {aspects.map((aspect) => (
-        <AspectRow key={aspect.key} name={aspect.label} stat={aspect.stat} />
+        <AspectRow key={aspect.key} name={aspect.label} hint={aspect.hint} stat={aspect.stat} />
       ))}
     </ul>
   )
 }
 
-function AspectRow({ name, stat }: { name: string; stat: RatingAspectStat }) {
+function AspectRow({ name, hint, stat }: { name: string; hint?: string; stat: RatingAspectStat }) {
   const rated = stat.label !== null
+  const grid = rated ? (hint ? ROW_GRID_HINT : ROW_GRID) : hint ? SHORT_ROW_GRID_HINT : SHORT_ROW_GRID
   return (
-    <li
-      className={cn(rated ? ROW_GRID : SHORT_ROW_GRID, '-mx-2 rounded-md px-2 py-2.5 transition-colors hover:bg-muted/50')}
-    >
+    <li className={cn(grid, '-mx-2 rounded-md px-2 py-2.5 transition-colors hover:bg-muted/50')}>
       <span
         className={cn('text-sm font-medium whitespace-nowrap [grid-area:name]', !rated && 'text-muted-foreground')}
       >
         {name}
       </span>
+      {hint && <span className="text-xs break-keep text-muted-foreground [grid-area:hint]">{hint}</span>}
       <span className="justify-self-start [grid-area:badge]">
         {rated ? (
           <Badge variant="secondary" className={SCORE_TONE_CLASS[aspectLabelTone(stat.label)]}>

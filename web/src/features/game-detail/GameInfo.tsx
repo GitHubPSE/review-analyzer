@@ -72,7 +72,7 @@ export function GameInfo({ game }: { game: GameDetail }) {
   )
 }
 
-/** Steam 사용자 평가 한 줄: 등급 배지 · 긍정 %, 그 옆에 작은 글자로 기준과 추천·비추천 수 */
+/** Steam 사용자 평가 한 줄: 등급 배지 · 긍정 %, 그 옆에 작은 글자로 기준과 추천·비추천 수(좁으면 덩어리 사이에서만 줄바꿈) */
 function SteamRating({ game }: { game: GameDetail }) {
   const ratio = positiveRatio(game.totalPositive, game.totalNegative)
   return (
@@ -85,7 +85,9 @@ function SteamRating({ game }: { game: GameDetail }) {
             긍정 <span className="font-semibold tabular-nums">{ratio}%</span>
           </span>
           <span className="text-xs text-muted-foreground tabular-nums">
-            모든 언어 기준 · 추천 {formatCount(game.totalPositive ?? 0)} · 비추천 {formatCount(game.totalNegative ?? 0)}
+            <span className="whitespace-nowrap">모든 언어 기준 ·</span>{' '}
+            <span className="whitespace-nowrap">추천 {formatCount(game.totalPositive ?? 0)} ·</span>{' '}
+            <span className="whitespace-nowrap">비추천 {formatCount(game.totalNegative ?? 0)}</span>
           </span>
         </>
       )}

@@ -1,18 +1,26 @@
 import type { AspectLabel, RatingAspectKey, RatingAspectStat } from '@/api/types'
 import type { ScoreTone } from '@/lib/format'
 
+interface RatingAspect {
+  key: RatingAspectKey
+  label: string
+  /** 이름만으로 헷갈리는 항목(재미와 게임성)에만 붙이는 짧은 설명 */
+  hint?: string
+}
+
 /**
  * 화면에 보여 줄 LLM 리뷰 분석 항목. 화면 순서는 이 목록 순서다(API 응답 aspects 는 객체라 순서가 없다).
  * key 는 백엔드 항목 키와 같다. 여기 없는 키는 응답에 있어도 보여 주지 않는다.
  */
-export const RATING_ASPECTS: readonly { key: RatingAspectKey; label: string }[] = [
-  { key: 'gameplay', label: '게임플레이' },
+export const RATING_ASPECTS: readonly RatingAspect[] = [
+  { key: 'fun', label: '재미', hint: '전체적으로 재밌는지' },
+  { key: 'gameplay', label: '게임성', hint: '전투·조작·시스템' },
   { key: 'story', label: '스토리' },
-  { key: 'graphics', label: '그래픽' },
+  { key: 'graphics', label: '비주얼' },
   { key: 'sound', label: '사운드' },
-  { key: 'performance', label: '최적화·안정성' },
-  { key: 'value', label: '가격 대비 가치' },
-  { key: 'service', label: '운영·서비스' },
+  { key: 'performance', label: '최적화' },
+  { key: 'value', label: '가성비' },
+  { key: 'service', label: '운영' },
 ]
 
 /** 라벨 코드 → Steam 스토어와 같은 한국어 문구, 배지 색 */
@@ -48,7 +56,7 @@ export function formatPercent(rate: number): string {
  */
 export function presentRatingAspects(
   aspects: Partial<Record<RatingAspectKey, RatingAspectStat>> | null | undefined,
-): { key: RatingAspectKey; label: string; stat: RatingAspectStat }[] {
+): (RatingAspect & { stat: RatingAspectStat })[] {
   return RATING_ASPECTS.flatMap((aspect) => {
     const stat = aspects?.[aspect.key]
     return stat ? [{ ...aspect, stat }] : []
