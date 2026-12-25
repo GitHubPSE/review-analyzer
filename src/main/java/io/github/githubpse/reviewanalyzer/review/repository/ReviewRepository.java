@@ -24,47 +24,72 @@ public interface ReviewRepository extends JpaRepository<Review, Long> {
 	 * 행 비교 (a, id) < (?, ?) 는 JPQL 로 쓸 수 없어 네이티브 쿼리다.
 	 */
 
+	/**
+	 * 네 쿼리에 함께 붙는 분석 항목 조건. aspect 가 null 이면 거르지 않고, value 가 null 이면 그 항목을 말한 리뷰 전부다.
+	 * null 이 올 수 있는 파라미터는 PostgreSQL 이 타입을 알 수 있게 CAST 한다.
+	 */
+	String ASPECT_CONDITION = """
+			  AND (CAST(:aspect AS VARCHAR) IS NULL OR EXISTS (
+			    SELECT 1 FROM review_analysis a
+			    JOIN review_aspect s ON s.analysis_id = a.id
+			    WHERE a.review_id = review.id AND a.status = 'SUCCESS'
+			      AND a.prompt_version = CAST(:promptVersion AS VARCHAR)
+			      AND s.aspect = CAST(:aspect AS VARCHAR)
+			      AND (CAST(:value AS VARCHAR) IS NULL OR s.value = CAST(:value AS VARCHAR))
+			  ))
+			""";
+
 	/** 최신순(written_at DESC, id DESC) 첫 페이지 */
 	@Query(value = """
 			SELECT * FROM review
 			WHERE game_id = :gameId AND language = :language AND in_box
+			""" + ASPECT_CONDITION + """
 			ORDER BY written_at DESC, id DESC
 			LIMIT :limit
 			""", nativeQuery = true)
 	List<Review> findBoxRecentFirst(@Param("gameId") Long gameId, @Param("language") String language,
-			@Param("limit") int limit);
+			@Param("promptVersion") String promptVersion, @Param("aspect") String aspect,
+			@Param("value") String value, @Param("limit") int limit);
 
 	/** 최신순, 커서(마지막으로 받은 리뷰의 written_at, id) 다음부터 */
 	@Query(value = """
 			SELECT * FROM review
 			WHERE game_id = :gameId AND language = :language AND in_box
 			  AND (written_at, id) < (:writtenAt, :id)
+			""" + ASPECT_CONDITION + """
 			ORDER BY written_at DESC, id DESC
 			LIMIT :limit
 			""", nativeQuery = true)
 	List<Review> findBoxRecentAfter(@Param("gameId") Long gameId, @Param("language") String language,
-			@Param("writtenAt") Instant writtenAt, @Param("id") long id, @Param("limit") int limit);
+			@Param("writtenAt") Instant writtenAt, @Param("id") long id,
+			@Param("promptVersion") String promptVersion, @Param("aspect") String aspect,
+			@Param("value") String value, @Param("limit") int limit);
 
 	/** 도움이 됨 순(votes_up DESC, id DESC) 첫 페이지 */
 	@Query(value = """
 			SELECT * FROM review
 			WHERE game_id = :gameId AND language = :language AND in_box
+			""" + ASPECT_CONDITION + """
 			ORDER BY votes_up DESC, id DESC
 			LIMIT :limit
 			""", nativeQuery = true)
 	List<Review> findBoxHelpfulFirst(@Param("gameId") Long gameId, @Param("language") String language,
-			@Param("limit") int limit);
+			@Param("promptVersion") String promptVersion, @Param("aspect") String aspect,
+			@Param("value") String value, @Param("limit") int limit);
 
 	/** 도움이 됨 순, 커서(마지막으로 받은 리뷰의 votes_up, id) 다음부터 */
 	@Query(value = """
 			SELECT * FROM review
 			WHERE game_id = :gameId AND language = :language AND in_box
 			  AND (votes_up, id) < (:votesUp, :id)
+			""" + ASPECT_CONDITION + """
 			ORDER BY votes_up DESC, id DESC
 			LIMIT :limit
 			""", nativeQuery = true)
 	List<Review> findBoxHelpfulAfter(@Param("gameId") Long gameId, @Param("language") String language,
-			@Param("votesUp") int votesUp, @Param("id") long id, @Param("limit") int limit);
+			@Param("votesUp") int votesUp, @Param("id") long id,
+			@Param("promptVersion") String promptVersion, @Param("aspect") String aspect,
+			@Param("value") String value, @Param("limit") int limit);
 
 	/**
 	 * 박스 밖이면서 수집한 지 오래된(collected_at 이 cutoff 이전) 리뷰를 지운다(보관 기간 정리). 박스 안 리뷰는 지우지 않는다.

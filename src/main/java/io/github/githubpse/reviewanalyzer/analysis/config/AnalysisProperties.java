@@ -11,7 +11,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  * @param enabled        false 면 정기 분석(수집 뒤)을 실행하지 않는다
  * @param baseUrl        Ollama 주소. 운영은 앱 컨테이너에서 호스트의 Ollama 로 host.docker.internal:11434
  * @param model          Ollama 모델 이름. review_analysis.model_name 에 남는다
- * @param promptVersion  화면(집계 API)에 보이는 프롬프트 버전. 같은 버전으로 분석한 리뷰는 다시 분석하지 않는다
+ * @param promptVersion  화면(집계 API, 리뷰 목록의 항목)에 보이는 프롬프트 버전. 같은 버전으로 분석한 리뷰는 다시 분석하지 않는다
  * @param nextPromptVersion 뒤에서 미리 분석할 다음 프롬프트 버전. 비어 있으면(null) 없다. 있으면 정기 분석이
  *                       지금 버전 다음에 이 버전을 분석하고, 화면은 바꾸지 않는다. 다 끝나면 promptVersion 을 이 값으로 바꿔 전환한다
  * @param connectTimeout Ollama 연결 제한 시간
