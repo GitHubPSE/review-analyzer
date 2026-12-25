@@ -12,6 +12,11 @@ describe('aspectLabelText', () => {
   it('null이면 리뷰 부족', () => {
     expect(aspectLabelText(null)).toBe('리뷰 부족')
   })
+
+  it('모르는 라벨(예전 API 의 긍정적·부정적 등)이면 오류 없이 null', () => {
+    expect(aspectLabelText('POSITIVE' as AspectLabel)).toBeNull()
+    expect(aspectLabelText('NEGATIVE' as AspectLabel)).toBeNull()
+  })
 })
 
 describe('aspectLabelTone', () => {
@@ -20,6 +25,11 @@ describe('aspectLabelTone', () => {
     expect(aspectLabelTone('MIXED')).toBe('mixed')
     expect(aspectLabelTone('MOSTLY_NEGATIVE')).toBe('negative')
     expect(aspectLabelTone(null)).toBe('none')
+  })
+
+  it('모르는 라벨이면 오류 없이 none', () => {
+    expect(aspectLabelTone('POSITIVE' as AspectLabel)).toBe('none')
+    expect(aspectLabelTone('NEGATIVE' as AspectLabel)).toBe('none')
   })
 })
 
@@ -64,27 +74,27 @@ describe('presentRatingAspects', () => {
   // 화면 순서가 응답 순서가 아니라 목록 순서에서 나오는지 보려고 일부러 섞어 둔다
   const v4 = (): Aspects => {
     const response = {
-      service: stat('NEGATIVE'),
-      gameplay: stat('POSITIVE'),
+      service: stat('VERY_NEGATIVE'),
+      gameplay: stat('VERY_POSITIVE'),
       difficulty: { mentionCount: 14, topValue: 'hard', topRate: 78.6 },
-      story: stat('POSITIVE'),
+      story: stat('VERY_POSITIVE'),
       graphics: stat('MIXED'),
       length: { mentionCount: 10, topValue: 'long', topRate: 80 },
-      sound: stat('POSITIVE'),
+      sound: stat('VERY_POSITIVE'),
       performance: stat('MOSTLY_NEGATIVE'),
-      value: stat('POSITIVE'),
+      value: stat('VERY_POSITIVE'),
     }
     return response
   }
   const v5 = (): Aspects => ({
-    service: stat('NEGATIVE'),
-    gameplay: stat('POSITIVE'),
-    story: stat('POSITIVE'),
+    service: stat('VERY_NEGATIVE'),
+    gameplay: stat('VERY_POSITIVE'),
+    story: stat('VERY_POSITIVE'),
     graphics: stat('MIXED'),
-    sound: stat('POSITIVE'),
+    sound: stat('VERY_POSITIVE'),
     performance: stat('MOSTLY_NEGATIVE'),
-    value: stat('POSITIVE'),
-    fun: stat('POSITIVE'),
+    value: stat('VERY_POSITIVE'),
+    fun: stat('VERY_POSITIVE'),
   })
 
   it('aspect-v4 응답이면 재미 없이 7개만 그리고 난이도·분량은 무시한다', () => {

@@ -9,21 +9,21 @@ class RatingAspectStatTest {
 
 	@Test
 	void mixed는_언급_수에만_들어가고_긍정_비율과_라벨_개수에서_빠진다() {
-		// 긍정 8 + 부정 2 = 10건이 라벨 기준, mixed 5건은 언급에만
-		RatingAspectStat stat = RatingAspectStat.of(Map.of("positive", 8, "negative", 2, "mixed", 5), 50);
+		// 긍정 24 + 부정 6 = 30건이 라벨 기준, mixed 5건은 언급에만
+		RatingAspectStat stat = RatingAspectStat.of(Map.of("positive", 24, "negative", 6, "mixed", 5), 50);
 
-		assertThat(stat.mentionCount()).isEqualTo(15);
-		assertThat(stat.mentionRate()).isEqualTo(30.0);
+		assertThat(stat.mentionCount()).isEqualTo(35);
+		assertThat(stat.mentionRate()).isEqualTo(70.0);
 		assertThat(stat.mixedCount()).isEqualTo(5);
 		assertThat(stat.positiveRate()).isEqualTo(80.0);
-		assertThat(stat.label()).isEqualTo(AspectLabel.POSITIVE);
+		assertThat(stat.label()).isEqualTo(AspectLabel.VERY_POSITIVE);
 	}
 
 	@Test
-	void 긍정_부정이_10건_미만이면_mixed가_많아도_라벨이_없다() {
-		RatingAspectStat stat = RatingAspectStat.of(Map.of("positive", 5, "negative", 4, "mixed", 30), 100);
+	void 긍정_부정이_30건_미만이면_mixed가_많아도_라벨이_없다() {
+		RatingAspectStat stat = RatingAspectStat.of(Map.of("positive", 20, "negative", 9, "mixed", 30), 100);
 
-		assertThat(stat.mentionCount()).isEqualTo(39);
+		assertThat(stat.mentionCount()).isEqualTo(59);
 		assertThat(stat.label()).isNull();
 	}
 
@@ -40,6 +40,18 @@ class RatingAspectStatTest {
 		RatingAspectStat stat = RatingAspectStat.of(Map.of(), 0);
 
 		assertThat(stat).isEqualTo(new RatingAspectStat(0, 0.0, 0, 0, 0, 0.0, null));
+	}
+
+	@Test
+	void 비율이_같으면_개수가_달라도_라벨이_같다() {
+		// 138 / 139 = 99.28% → 99.3
+		RatingAspectStat few = RatingAspectStat.of(Map.of("positive", 138, "negative", 1), 500);
+		RatingAspectStat many = RatingAspectStat.of(Map.of("positive", 993, "negative", 7), 1000);
+
+		assertThat(few.positiveRate()).isEqualTo(99.3);
+		assertThat(many.positiveRate()).isEqualTo(99.3);
+		assertThat(few.label()).isEqualTo(AspectLabel.OVERWHELMINGLY_POSITIVE);
+		assertThat(many.label()).isEqualTo(few.label());
 	}
 
 	@Test

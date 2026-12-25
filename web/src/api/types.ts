@@ -139,15 +139,16 @@ export type RatingAspectKey =
   | 'value'
   | 'service'
 
-/** analysis.dto.AspectLabel. Steam 평가 단계 이름을 따르지만 경계는 서비스 기준이다 */
+/**
+ * analysis.dto.AspectLabel. Steam 평가 단계 이름을 따르지만 긍정 비율만으로 정한다(개수로 나누지 않음).
+ * 웹과 API 의 배포 시점이 달라 여기 없는 값이 올 수도 있다. 화면은 그때 배지만 비운다
+ */
 export type AspectLabel =
   | 'OVERWHELMINGLY_POSITIVE'
   | 'VERY_POSITIVE'
-  | 'POSITIVE'
   | 'MOSTLY_POSITIVE'
   | 'MIXED'
   | 'MOSTLY_NEGATIVE'
-  | 'NEGATIVE'
   | 'VERY_NEGATIVE'
   | 'OVERWHELMINGLY_NEGATIVE'
 
@@ -162,7 +163,7 @@ export interface RatingAspectStat {
   mixedCount: number
   /** 긍정 / (긍정 + 부정). 둘 다 0이면 0 */
   positiveRate: number
-  /** 긍정 + 부정이 10건 미만이면 null */
+  /** 긍정 + 부정이 30건 미만이면 null */
   label: AspectLabel | null
 }
 

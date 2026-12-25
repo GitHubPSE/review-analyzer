@@ -27,22 +27,25 @@ export const RATING_ASPECTS: readonly RatingAspect[] = [
 const LABELS: Record<AspectLabel, { text: string; tone: ScoreTone }> = {
   OVERWHELMINGLY_POSITIVE: { text: '압도적으로 긍정적', tone: 'positive' },
   VERY_POSITIVE: { text: '매우 긍정적', tone: 'positive' },
-  POSITIVE: { text: '긍정적', tone: 'positive' },
   MOSTLY_POSITIVE: { text: '대체로 긍정적', tone: 'positive' },
   MIXED: { text: '복합적', tone: 'mixed' },
   MOSTLY_NEGATIVE: { text: '대체로 부정적', tone: 'negative' },
-  NEGATIVE: { text: '부정적', tone: 'negative' },
   VERY_NEGATIVE: { text: '매우 부정적', tone: 'negative' },
   OVERWHELMINGLY_NEGATIVE: { text: '압도적으로 부정적', tone: 'negative' },
 }
 
-/** null(라벨을 정할 만큼 리뷰가 없음)이면 "리뷰 부족" */
-export function aspectLabelText(label: AspectLabel | null): string {
-  return label === null ? '리뷰 부족' : LABELS[label].text
+/** API 가 이 화면이 모르는 라벨을 보낼 수 있다(웹과 API 의 배포 시점이 다름). 그때는 undefined */
+function findLabel(label: string): { text: string; tone: ScoreTone } | undefined {
+  return (LABELS as Partial<Record<string, { text: string; tone: ScoreTone }>>)[label]
+}
+
+/** null(라벨을 정할 만큼 리뷰가 없음)이면 "리뷰 부족". 모르는 라벨이면 null(배지를 그리지 않는다) */
+export function aspectLabelText(label: AspectLabel | null): string | null {
+  return label === null ? '리뷰 부족' : (findLabel(label)?.text ?? null)
 }
 
 export function aspectLabelTone(label: AspectLabel | null): ScoreTone {
-  return label === null ? 'none' : LABELS[label].tone
+  return label === null ? 'none' : (findLabel(label)?.tone ?? 'none')
 }
 
 /** 백분율 표시. 소수 첫째 자리가 0이면 정수로(86.0 → "86%", 76.9 → "76.9%") */
