@@ -6,6 +6,7 @@ import { formatCount } from '@/lib/format'
 import { decodeHtmlEntities } from '@/lib/text'
 import { cn } from '@/lib/utils'
 import { GameImage } from './GameImage'
+import { listGenres } from './genres'
 import { KoreanSupportText } from './KoreanSupportText'
 import { ListPrice } from './ListPrice'
 import { MetacriticScore } from './MetacriticScore'
@@ -43,8 +44,8 @@ export function RankingHeader() {
 export function RankingRow({ game }: { game: GameSummary }) {
   const name = game.name ? decodeHtmlEntities(game.name) : `Steam 앱 ${game.steamAppId}`
   const year = game.releaseDate?.slice(0, 4)
-  // 새 필드가 없는 예전 API 응답(웹이 API보다 먼저 배포된 동안)에도 깨지지 않게 없으면 빈 값으로 본다
-  const genres = (game.genres ?? []).slice(0, 2).join(' · ')
+  // 새 필드가 없는 예전 API 응답(웹이 API보다 먼저 배포된 동안)에도 깨지지 않게 listGenres 가 빈 값으로 본다
+  const genres = listGenres(game.genres).join(' · ')
   const topThree = game.rank !== null && game.rank <= 3
 
   return (

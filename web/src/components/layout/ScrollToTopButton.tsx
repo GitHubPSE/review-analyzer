@@ -1,11 +1,12 @@
 import { ArrowUp } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
-import { isPastFirstScreen } from './scrollToTop'
+import { animateScrollToTop, isPastFirstScreen } from './scrollToTop'
 
 /** 한 화면 넘게 내려가면 오른쪽 아래에 나타나는 "맨 위로" 버튼 */
 export function ScrollToTopButton() {
   const [visible, setVisible] = useState(false)
+  const stopAnimation = useRef<(() => void) | null>(null)
 
   useEffect(() => {
     const update = () => setVisible(isPastFirstScreen(window.scrollY, window.innerHeight))
@@ -16,14 +17,19 @@ export function ScrollToTopButton() {
     return () => {
       window.removeEventListener('scroll', update)
       window.removeEventListener('resize', update)
+      stopAnimation.current?.()
     }
   }, [])
 
   if (!visible) return null
 
   function scrollToTop() {
-    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches
-    window.scrollTo({ top: 0, behavior: reduced ? 'auto' : 'smooth' })
+    stopAnimation.current?.()
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      window.scrollTo({ top: 0, behavior: 'auto' })
+      return
+    }
+    stopAnimation.current = animateScrollToTop()
   }
 
   return (
