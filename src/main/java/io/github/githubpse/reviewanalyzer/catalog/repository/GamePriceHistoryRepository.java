@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.Optional;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 
 public interface GamePriceHistoryRepository extends JpaRepository<GamePriceHistory, Long> {
 
@@ -19,11 +20,18 @@ public interface GamePriceHistoryRepository extends JpaRepository<GamePriceHisto
 	List<GamePriceHistory> findByGameIdAndCollectedDateGreaterThanEqualOrderByCollectedDateAsc(
 			Long gameId, LocalDate from);
 
-	/** 게임마다 가장 최근 수집일의 가격 1건씩. 목록 화면에서 N+1 없이 한 번에 가져온다. */
-	@Query("""
-			select p from GamePriceHistory p
-			where p.collectedDate = (
-				select max(p2.collectedDate) from GamePriceHistory p2 where p2.game = p.game)
-			""")
-	List<GamePriceHistory> findLatestOfEachGame();
+	/**
+	 * 주어진 게임마다 가장 최근 수집일의 가격 1건씩(가격이 없는 게임은 빠진다). 목록 화면에서 N+1 없이 한 번에 가져온다.
+	 * 게임마다 (game_id, collected_date) 인덱스에서 맨 끝 1건만 읽어, 이력이 쌓여도 느려지지 않는다.
+	 */
+	@Query(value = """
+			SELECT latest.* FROM unnest(CAST(:gameIds AS BIGINT[])) AS listed(game_id)
+			CROSS JOIN LATERAL (
+			  SELECT * FROM game_price_history p
+			  WHERE p.game_id = listed.game_id
+			  ORDER BY p.collected_date DESC
+			  LIMIT 1
+			) latest
+			""", nativeQuery = true)
+	List<GamePriceHistory> findLatestOf(@Param("gameIds") Long[] gameIds);
 }

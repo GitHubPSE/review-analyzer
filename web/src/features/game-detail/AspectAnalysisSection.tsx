@@ -1,4 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
+import { blockingError } from '@/api/blockingError'
 import { aspectSummaryQuery } from '@/api/queries'
 import type { AspectSummary, RatingAspectKey, RatingAspectStat } from '@/api/types'
 import { ErrorMessage } from '@/components/layout/StatusMessages'
@@ -17,6 +18,7 @@ import {
 } from '@/features/aspects/aspects'
 import { ASPECT_TONE_CLASS, BAR_NEGATIVE_CLASS, BAR_POSITIVE_CLASS } from '@/features/aspects/aspectTone'
 import { formatCount, formatInstantDate } from '@/lib/format'
+import { useSeenOnce } from '@/lib/useSeenOnce'
 import { cn } from '@/lib/utils'
 import { aspectRowId } from './aspectRowId'
 
@@ -36,6 +38,7 @@ export function AspectAnalysisSection({
   onSelect: (aspect: RatingAspectKey) => void
 }) {
   const query = useQuery(aspectSummaryQuery(gameId))
+  const error = blockingError(query)
   const analyzed = query.data !== undefined && query.data.analyzedReviewCount > 0
   const selectable = presentRatingAspects(query.data?.aspects).some((aspect) => canSelectAspect(aspect.stat))
 
@@ -51,10 +54,10 @@ export function AspectAnalysisSection({
         </CardDescription>
       </CardHeader>
       <CardContent>
-        {query.isPending ? (
+        {error ? (
+          <ErrorMessage error={error} onRetry={() => query.refetch()} />
+        ) : !query.data ? (
           <AspectSkeleton />
-        ) : query.isError ? (
-          <ErrorMessage error={query.error} onRetry={() => query.refetch()} />
         ) : (
           <AspectList summary={query.data} selected={selected} onSelect={onSelect} />
         )}
@@ -137,7 +140,7 @@ function AspectRow({
   // 모르는 라벨이면 null. 배지만 비우고 비율·막대·언급 수는 그대로 보여 준다
   const labelText = aspectLabelText(stat.label)
   const grid = rated ? (hint ? ROW_GRID_HINT : ROW_GRID) : hint ? SHORT_ROW_GRID_HINT : SHORT_ROW_GRID
-  // 연한 주황 바탕에서는 회색 글자가 4.5:1 에 못 미쳐 더 진하게 한다
+  // 고른 줄(연한 주황 바탕)은 작은 글자를 더 진하게 해 눈에 띄게 한다
   const weak = selected ? 'text-foreground/80' : 'text-muted-foreground'
   const rowClass = cn(
     grid,
@@ -156,7 +159,7 @@ function AspectRow({
             </Badge>
           )
         ) : (
-          // 흰 바탕 + 회색 글자(4.7:1). 회색 바탕 배지는 작은 글자 대비가 4.5:1 에 못 미친다
+          // 흰 바탕 + 회색 글자(5.9:1)
           <Badge variant="outline" className="bg-background text-muted-foreground">
             {labelText}
           </Badge>
@@ -169,13 +172,7 @@ function AspectRow({
             <span className={cn('text-xs', weak)}>긍정 </span>
             <span className="font-semibold tabular-nums">{formatPercent(stat.positiveRate)}</span>
           </span>
-          <span
-            className={cn('block h-2 overflow-hidden rounded-full [grid-area:bar]', BAR_NEGATIVE_CLASS)}
-            role="img"
-            aria-label={`긍정 ${formatPercent(stat.positiveRate)}, 부정 ${formatPercent(round1(100 - stat.positiveRate))}`}
-          >
-            <span className={cn('block h-full', BAR_POSITIVE_CLASS)} style={{ width: `${stat.positiveRate}%` }} />
-          </span>
+          <RateBar positiveRate={stat.positiveRate} />
         </>
       )}
       <span
@@ -206,6 +203,28 @@ function AspectRow({
         <div className={rowClass}>{content}</div>
       )}
     </li>
+  )
+}
+
+/** 긍정·부정 비율 막대. 처음 화면에 들어올 때 한 번 왼쪽에서 차오른다. 폭과 읽는 문구는 처음부터 최종 값이다 */
+function RateBar({ positiveRate }: { positiveRate: number }) {
+  const { ref, seen } = useSeenOnce<HTMLSpanElement>()
+  return (
+    <span
+      ref={ref}
+      className={cn('block h-2 overflow-hidden rounded-full [grid-area:bar]', BAR_NEGATIVE_CLASS)}
+      role="img"
+      aria-label={`긍정 ${formatPercent(positiveRate)}, 부정 ${formatPercent(round1(100 - positiveRate))}`}
+    >
+      <span
+        className={cn(
+          'block h-full origin-left motion-safe:transition-[scale] motion-safe:duration-500 motion-safe:ease-out',
+          BAR_POSITIVE_CLASS,
+          !seen && 'motion-safe:scale-x-0',
+        )}
+        style={{ width: `${positiveRate}%` }}
+      />
+    </span>
   )
 }
 

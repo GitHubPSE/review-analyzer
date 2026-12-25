@@ -108,6 +108,8 @@ public class CollectScheduler {
 			if (result.blocked()) {
 				notify(notifier::failure, () -> OpsMessages.blocked(clock.instant()));
 			}
+			result.keptRanking().ifPresent(kept ->
+					notify(notifier::failure, () -> OpsMessages.rankingKept(clock.instant(), kept)));
 			return DailyReport.Step.ok(result);
 		} catch (Exception e) {
 			// 수집이 중간에 멈춰도 정리는 따로 돌린다(서로 데이터를 기다리지 않는다)

@@ -15,7 +15,7 @@ export function GameTitleBar({ game, visible }: { game: GameDetail; visible: boo
       data-game-title-bar
       style={{ height: TITLE_BAR_HEIGHT }}
       className={cn(
-        'fixed inset-x-0 top-0 z-20 border-b bg-background shadow-sm transition-[translate,opacity,visibility] duration-200 motion-reduce:transition-none',
+        'fixed inset-x-0 top-0 z-20 bg-header text-header-foreground shadow-sm transition-[translate,opacity,visibility] duration-200 motion-reduce:transition-none',
         visible ? 'visible translate-y-0 opacity-100' : 'invisible -translate-y-full opacity-0',
       )}
     >

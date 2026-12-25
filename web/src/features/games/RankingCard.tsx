@@ -26,9 +26,9 @@ export function RankingCard({ game }: { game: GameSummary }) {
       to={`/games/${game.id}`}
       className="group block h-full rounded-xl outline-none focus-visible:ring-3 focus-visible:ring-ring"
     >
-      <Card className="h-full gap-0 py-0 transition-colors group-hover:bg-muted/50">
+      <Card className="h-full gap-0 py-0">
         <div className="relative">
-          <GameImage src={game.headerImageUrl} alt="" />
+          <GameImage src={game.headerImageUrl} alt="" zoomOnHover />
           {game.rank !== null && (
             <span
               className={cn(

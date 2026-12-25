@@ -30,7 +30,7 @@ export function PriceTag({
       {discounted && (
         <span
           className={cn(
-            'rounded bg-lime-600 px-1.5 py-0.5 font-semibold text-white',
+            'rounded bg-lime-700 px-1.5 py-0.5 font-semibold text-white',
             large ? 'text-base' : 'text-xs',
           )}
         >

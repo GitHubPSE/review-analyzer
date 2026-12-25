@@ -28,7 +28,7 @@ export function ListPrice({
   if (!discounted) return final
 
   const percent = (
-    <span className="rounded-sm bg-lime-600 px-1 py-0.5 text-xs font-semibold text-white tabular-nums">
+    <span className="rounded-sm bg-lime-700 px-1 py-0.5 text-xs font-semibold text-white tabular-nums">
       -{price.discountPercent}%
     </span>
   )

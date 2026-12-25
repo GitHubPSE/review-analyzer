@@ -1,5 +1,6 @@
 package io.github.githubpse.reviewanalyzer.collect.dto;
 
+import io.github.githubpse.reviewanalyzer.catalog.entity.Screenshot;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Set;
@@ -15,6 +16,7 @@ import java.util.Set;
  * @param metacriticScore metacritic.score. 없으면 null
  * @param genres 장르. 없으면 빈 목록
  * @param categories 카테고리. 없으면 빈 목록
+ * @param screenshots 스크린샷 앞쪽 몇 장, 응답 순서대로. 없으면 빈 목록
  */
 public record AppDetails(
 		String type,
@@ -33,7 +35,8 @@ public record AppDetails(
 		List<String> publishers,
 		Integer metacriticScore,
 		List<SteamTag> genres,
-		List<SteamTag> categories) {
+		List<SteamTag> categories,
+		List<Screenshot> screenshots) {
 
 	public AppDetails {
 		contentDescriptorIds = contentDescriptorIds == null ? Set.of() : Set.copyOf(contentDescriptorIds);
@@ -41,6 +44,7 @@ public record AppDetails(
 		publishers = publishers == null || publishers.isEmpty() ? null : List.copyOf(publishers);
 		genres = genres == null ? List.of() : List.copyOf(genres);
 		categories = categories == null ? List.of() : List.copyOf(categories);
+		screenshots = screenshots == null ? List.of() : List.copyOf(screenshots);
 	}
 
 	/** 게임이 아니면(소프트웨어, DLC 등, type 없음 포함) 정보·가격·리뷰를 수집하지 않는다. */

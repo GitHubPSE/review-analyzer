@@ -48,17 +48,17 @@ public class GameQueryService {
 	}
 
 	/**
-	 * 목록. 상점 순위순. 장르는 목록에 든 게임 전체를 한 번에 읽는다(게임 수와 상관없이 쿼리 수가 같다).
+	 * 목록. 상점 순위순. 가격과 장르는 목록에 든 게임 전체를 한 번에 읽는다(게임 수와 상관없이 쿼리 수가 같다).
 	 *
 	 * @param includeFree true 면 게임 번호 free-max-rank 위 안의 유료·무료 게임(화면 순위 = 저장된 순위, 1부터 빈칸 없음),
 	 *                    false 면 순위에 든 유료 게임(화면 순위 = 1부터 다시 매김)
 	 */
 	public List<GameSummaryResponse> getGames(boolean includeFree) {
-		Map<Long, GamePriceHistory> latestPrices = priceHistoryRepository.findLatestOfEachGame().stream()
-				.collect(Collectors.toMap(p -> p.getGame().getId(), Function.identity()));
-
 		List<Game> ranked = includeFree ? gameRepository.findRankedWithin(freeMaxRank) : gameRepository.findRankedPaid();
-		Map<Long, List<String>> genres = gameTagRepository.findGenreNames(ranked.stream().map(Game::getId).toList());
+		List<Long> gameIds = ranked.stream().map(Game::getId).toList();
+		Map<Long, GamePriceHistory> latestPrices = priceHistoryRepository.findLatestOf(gameIds.toArray(Long[]::new)).stream()
+				.collect(Collectors.toMap(p -> p.getGame().getId(), Function.identity()));
+		Map<Long, List<String>> genres = gameTagRepository.findGenreNames(gameIds);
 		return IntStream.range(0, ranked.size())
 				.mapToObj(i -> {
 					Game game = ranked.get(i);
@@ -76,7 +76,7 @@ public class GameQueryService {
 		List<String> genres = gameTagRepository.findGenreNames(List.of(gameId)).getOrDefault(gameId, List.of());
 		List<GameFeature> features = GameFeature.of(gameTagRepository.findCategoryIds(gameId));
 		if (!game.isRanked()) {
-			// 순위 밖: 바뀌지 않는 정보만 준다(가격·순위·평가·메타크리틱은 응답에서 숨긴다)
+			// 순위 밖: 바뀌지 않는 정보만 준다(가격·순위·평가·메타크리틱·스크린샷은 응답에서 숨긴다)
 			return GameDetailResponse.of(game, genres, features, null, null, List.of());
 		}
 		if (Boolean.TRUE.equals(game.getFree())) {

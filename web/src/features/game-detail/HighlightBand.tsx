@@ -1,4 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
+import { blockingError } from '@/api/blockingError'
 import { aspectSummaryQuery } from '@/api/queries'
 import { Badge } from '@/components/ui/badge'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -11,8 +12,9 @@ import { NEGATIVE_CHIP_CLASS, POSITIVE_CHIP_CLASS } from '@/features/aspects/asp
  */
 export function HighlightBand({ gameId }: { gameId: number }) {
   const query = useQuery(aspectSummaryQuery(gameId))
-  if (query.isPending) return <Skeleton className="h-11 rounded-xl" />
-  if (query.isError || query.data.analyzedReviewCount === 0) return null
+  if (blockingError(query)) return null
+  if (!query.data) return <Skeleton className="h-11 rounded-xl border bg-card" />
+  if (query.data.analyzedReviewCount === 0) return null
 
   const strengths = highlightNames(query.data.strengths)
   const weaknesses = highlightNames(query.data.weaknesses)

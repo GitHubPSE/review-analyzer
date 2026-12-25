@@ -275,6 +275,37 @@ class CollectJobTest {
 	}
 
 	@Test
+	void 스크린샷은_수집할_때마다_통째로_바뀌고_응답에서_없어지면_빈_배열로_저장한다() {
+		assertThat(storedScreenshots()).isNull();   // 수집 전
+		givenEldenRing();
+		collectJob.run();
+		assertThat(gameRepository.findBySteamAppId(1245620L).orElseThrow().getScreenshots())
+				.extracting(s -> s.fullUrl().replaceAll(".*/ss_|\\..*", ""))
+				.containsExactly("aaa1", "bbb2", "ccc3");
+
+		CLOCK.set(NOW.plus(Duration.ofDays(1)));
+		given(steamClient.fetchAppDetails(1245620L)).willReturn(read("appdetails_1245620.json")
+				.replace("ss_aaa1", "ss_ddd4").replaceAll("(?m)^.*ss_(bbb2|ccc3).*\n", "").replace("t=1700000000\"},\n", "t=1700000000\"}\n"));
+		collectJob.run();
+		assertThat(gameRepository.findBySteamAppId(1245620L).orElseThrow().getScreenshots())
+				.singleElement()
+				.satisfies(s -> {
+					assertThat(s.thumbnailUrl()).endsWith("/ss_ddd4.600x338.jpg?t=1700000000");
+					assertThat(s.fullUrl()).endsWith("/ss_ddd4.1920x1080.jpg?t=1700000000");
+				});
+
+		CLOCK.set(NOW.plus(Duration.ofDays(2)));
+		given(steamClient.fetchAppDetails(1245620L)).willReturn(read("appdetails_1245620.json")
+				.replaceAll("(?s)\"screenshots\": \\[.*?\\],", ""));
+		collectJob.run();
+		assertThat(storedScreenshots()).isEqualTo("[]");
+	}
+
+	private String storedScreenshots() {
+		return jdbcTemplate.queryForObject("SELECT screenshots::text FROM game WHERE steam_app_id = 1245620", String.class);
+	}
+
+	@Test
 	void 비게임으로_판정된_앱은_다음_실행부터_Steam을_호출하지_않는다() {
 		givenEldenRing();
 		given(steamClient.fetchAppDetails(730L)).willReturn(read("appdetails_730_application.json"));
@@ -626,6 +657,153 @@ class CollectJobTest {
 		assertThat(gameRepository.findBySteamAppId(1245620L).orElseThrow().getStoreRankedAt()).isEqualTo(yesterday);
 		assertThat(gameRepository.findBySteamAppId(730L).orElseThrow().getStoreRankedAt()).isEqualTo(yesterday);
 		assertThat(output).contains("[collect] 상점 순위 4위부터 받기 실패, 마지막 순위로 수집");
+	}
+
+	@Test
+	@ExtendWith(OutputCaptureExtension.class)
+	void 짧은_페이지가_와도_요청한_개수만큼_옮겨_다음_페이지를_이어_받는다(CapturedOutput output) {
+		givenStorePage(0, 6, 999777L, 1245620L);
+		givenStorePage(3, 6, 730L, 999777L, 999777L);
+		givenEldenRing();
+		givenCs2();
+
+		CollectJob.Result result = collectJob.run();
+
+		assertThat(result.rankingFromStore()).isTrue();
+		assertThat(rankOf(1245620L)).isEqualTo(1);
+		assertThat(rankOf(730L)).isEqualTo(2);
+		assertThat(output).contains("[collect] 상점 순위 짧은 페이지 시작=1위 받은줄=2 요청=3");
+	}
+
+	@Test
+	void 전체_개수에_닿기_전에_빈_페이지가_오면_순위를_바꾸지_않고_마지막_순위로_수집한다() {
+		givenEldenRing();
+		givenCs2();
+		collectJob.run();
+		givenStorePage(0, 6, 730L, 570L);
+		givenStorePage(3, 6);
+
+		CollectJob.Result second = collectJob.run();
+
+		assertThat(second.rankingFromStore()).isFalse();
+		assertThat(rankOf(1245620L)).isEqualTo(1);
+		assertThat(rankOf(730L)).isEqualTo(2);
+		verify(steamClient, never()).fetchAppDetails(570L);
+	}
+
+	@Test
+	void 마지막_페이지가_짧으면_정상으로_끝낸다() {
+		givenStorePage(0, 4, 999777L, 999777L, 1245620L);
+		givenStorePage(3, 4, 730L);
+		givenEldenRing();
+		givenCs2();
+
+		CollectJob.Result result = collectJob.run();
+
+		assertThat(result.rankingFromStore()).isTrue();
+		assertThat(rankOf(1245620L)).isEqualTo(1);
+		assertThat(rankOf(730L)).isEqualTo(2);
+		verify(steamClient, never()).fetchTopSellers(6, 3);
+	}
+
+	@Test
+	void 앱_번호가_하나도_없는_페이지가_오면_순위와_박스를_그대로_둔다() {
+		givenEldenRing();
+		givenCs2();
+		collectJob.run();
+		long boxed = boxedCount();
+		given(steamClient.fetchTopSellers(0, 3)).willReturn("{\"success\":1,\"results_html\":\"%s\",\"total_count\":3900}"
+				.formatted("<a class=\\\"search_result_row\\\"></a>".repeat(3)));
+
+		CollectJob.Result second = collectJob.run();
+
+		assertThat(second.rankingFromStore()).isFalse();
+		assertThat(rankOf(1245620L)).isEqualTo(1);
+		assertThat(rankOf(730L)).isEqualTo(2);
+		assertThat(boxedCount()).isEqualTo(boxed).isPositive();
+	}
+
+	@Test
+	@ExtendWith(OutputCaptureExtension.class)
+	void 고른_게임이_마지막_순위의_절반도_안_되면_순위와_박스를_그대로_둔다(CapturedOutput output) {
+		givenEldenRing();
+		givenCs2();
+		collectJob.run();
+		long boxed = boxedCount();
+		givenNotInKoreanStore(1245620L);
+		givenNotInKoreanStore(730L);
+
+		CollectJob.Result second = collectJob.run();
+
+		assertThat(second.keptRanking()).contains(new CollectJob.KeptRanking(0, 2));
+		assertThat(rankOf(1245620L)).isEqualTo(1);
+		assertThat(rankOf(730L)).isEqualTo(2);
+		assertThat(boxedCount()).isEqualTo(boxed).isPositive();
+		assertThat(output).contains("[collect] 고른 게임이 너무 적어 순위를 바꾸지 않음 고른게임=0개 마지막순위=2개 목표=2개");
+	}
+
+	@Test
+	void 순위_게임이_모두_비게임으로_와도_수집_전_순위_수와_비교해_순위를_유지했다고_알린다() {
+		givenEldenRing();
+		givenCs2();
+		collectJob.run();
+		long boxed = boxedCount();
+		for (long appId : new long[] {1245620L, 730L}) {
+			given(steamClient.fetchAppDetails(appId)).willReturn(
+					"{\"%d\":{\"success\":true,\"data\":{\"type\":\"dlc\",\"name\":\"이상한 응답\"}}}".formatted(appId));
+		}
+
+		CollectJob.Result second = collectJob.run();
+
+		assertThat(second.keptRanking()).contains(new CollectJob.KeptRanking(0, 2));
+		assertThat(rankOf(1245620L)).isEqualTo(1);
+		assertThat(boxedCount()).isEqualTo(boxed).isPositive();
+	}
+
+	@Test
+	void 고른_게임이_딱_절반이면_순위를_바꾼다() {
+		givenEldenRing();
+		givenCs2();
+		collectJob.run();
+		givenNotInKoreanStore(1245620L);
+
+		CollectJob.Result second = collectJob.run();
+
+		assertThat(second.keptRanking()).isEmpty();
+		assertThat(rankOf(1245620L)).isNull();
+		assertThat(rankOf(730L)).isEqualTo(1);
+	}
+
+	@Test
+	void 마지막_순위가_수집_목표보다_훨씬_많으면_목표와_비교해_순위를_바꾼다() {
+		// 목표를 줄인 날: 어제 순위 6개, 목표 2개, 오늘 고른 게임 2개(6의 절반 미만)
+		givenEldenRing();
+		givenCs2();
+		for (int i = 1; i <= 6; i++) {
+			jdbcTemplate.update("INSERT INTO game (steam_app_id, app_type, store_rank) VALUES (?, 'game', ?)", 5000 + i, i);
+		}
+
+		CollectJob.Result result = collectJob.run();
+
+		assertThat(result.keptRanking()).isEmpty();
+		assertThat(rankOf(1245620L)).isEqualTo(1);
+		assertThat(rankOf(730L)).isEqualTo(2);
+		assertThat(rankOf(5001L)).isNull();
+	}
+
+	@Test
+	void 리뷰_하나에_NUL_문자가_있어도_그_게임의_리뷰를_저장한다() {
+		givenEldenRing();
+		givenCs2();
+		given(steamClient.fetchReviews(eq(1245620L), eq("koreana"), eq(ReviewSort.HELPFUL), any(), anyString(), anyInt()))
+				.willReturn(reviewsJson("koreana", "1", "정말 재미있는 게임 추천", "2", "가나다라마바사 \\u0000아자차카"));
+
+		CollectJob.Result result = collectJob.run();
+
+		assertThat(result.failed()).isZero();
+		assertThat(reviewsOf(gameRepository.findBySteamAppId(1245620L).orElseThrow()))
+				.extracting(Review::getContent)
+				.contains("정말 재미있는 게임 추천", "가나다라마바사 아자차카");
 	}
 
 	@Test
@@ -1190,6 +1368,20 @@ class CollectJobTest {
 			given(steamClient.fetchTopSellers(start, pageSize)).willReturn(
 					"{\"success\":1,\"results_html\":\"%s\",\"total_count\":%d}".formatted(rows, appIds.length));
 		}
+	}
+
+	/** 상점 순위 한 페이지. appIds 를 비우면 줄이 하나도 없는 페이지다 */
+	private void givenStorePage(int start, int totalCount, long... appIds) {
+		StringBuilder rows = new StringBuilder();
+		for (long appId : appIds) {
+			rows.append("<a data-ds-appid=\\\"%d\\\" class=\\\"search_result_row\\\"></a>".formatted(appId));
+		}
+		given(steamClient.fetchTopSellers(start, 3)).willReturn(
+				"{\"success\":1,\"results_html\":\"%s\",\"total_count\":%d}".formatted(rows, totalCount));
+	}
+
+	private long boxedCount() {
+		return jdbcTemplate.queryForObject("SELECT count(*) FROM review WHERE in_box", Long.class);
 	}
 
 	private Integer rankOf(long steamAppId) {

@@ -4,19 +4,38 @@ import static io.github.githubpse.reviewanalyzer.collect.SteamFixtures.read;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import io.github.githubpse.reviewanalyzer.catalog.entity.Screenshot;
 import io.github.githubpse.reviewanalyzer.collect.dto.AppDetails;
 import io.github.githubpse.reviewanalyzer.collect.dto.PriceInfo;
 import io.github.githubpse.reviewanalyzer.collect.dto.SteamTag;
 import io.github.githubpse.reviewanalyzer.collect.exception.AppNotAvailableException;
 import io.github.githubpse.reviewanalyzer.collect.exception.SteamResponseException;
 import java.time.LocalDate;
+import java.util.List;
 import java.util.Set;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import tools.jackson.databind.json.JsonMapper;
 
+@ExtendWith(OutputCaptureExtension.class)
 class AppDetailsParserTest {
 
+	private static final String IMAGE = "https://shared.akamai.steamstatic.com/apps/10/ss_";
+
 	private final AppDetailsParser parser = new AppDetailsParser(JsonMapper.builder().build());
+
+	@Test
+	void 이름과_개발사의_NUL_문자는_지운다() {
+		AppDetails details = parser.parse(1L, """
+				{"1":{"success":true,"data":{"type":"game","name":"게\\u0000임","developers":["개발\\u0000사"]}}}""");
+
+		assertThat(details.name()).isEqualTo("게임");
+		assertThat(details.developers()).containsExactly("개발사");
+	}
 
 	@Test
 	void 유료_게임의_정보와_가격을_파싱한다() {
@@ -177,6 +196,106 @@ class AppDetailsParserTest {
 					.as(data)
 					.isInstanceOf(SteamResponseException.class);
 		}
+	}
+
+	@Test
+	void 스크린샷은_작은_그림과_큰_그림_주소를_응답_순서대로_읽는다() {
+		String base = "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/1245620/ss_";
+
+		assertThat(parser.parse(1245620, read("appdetails_1245620.json")).screenshots()).containsExactly(
+				new Screenshot(base + "aaa1.600x338.jpg?t=1700000000", base + "aaa1.1920x1080.jpg?t=1700000000"),
+				new Screenshot(base + "bbb2.600x338.jpg?t=1700000000", base + "bbb2.1920x1080.jpg?t=1700000000"),
+				new Screenshot(base + "ccc3.600x338.jpg?t=1700000000", base + "ccc3.1920x1080.jpg?t=1700000000"));
+	}
+
+	@Test
+	void 스크린샷이_많으면_앞에서부터_5장만_순서대로_둔다() {
+		String items = IntStream.range(0, 19).mapToObj(i -> shot("s" + i)).collect(Collectors.joining(","));
+
+		assertThat(parseScreenshots("[" + items + "]")).containsExactly(
+				screenshot("s0"), screenshot("s1"), screenshot("s2"), screenshot("s3"), screenshot("s4"));
+	}
+
+	@Test
+	void 스크린샷이_없거나_null이거나_비어_있으면_빈_목록이다(CapturedOutput output) {
+		assertThat(parser.parse(10, """
+				{"10": {"success": true, "data": {"name": "X"}}}
+				""").screenshots()).isEmpty();
+		assertThat(parseScreenshots("null")).isEmpty();
+		assertThat(parseScreenshots("[]")).isEmpty();
+		assertThat(output).doesNotContain("스크린샷");
+	}
+
+	@Test
+	void 스크린샷이_배열이_아니면_빈_목록이고_경고를_남기며_나머지_정보는_읽는다(CapturedOutput output) {
+		AppDetails details = parser.parse(10, """
+				{"10": {"success": true, "data": {"name": "X", "screenshots": {"0": "x"}}}}
+				""");
+
+		assertThat(details.name()).isEqualTo("X");
+		assertThat(details.screenshots()).isEmpty();
+		assertThat(output).contains("[collect] 스크린샷 없이 저장 appId=10 사유=screenshots 가 배열이 아님");
+	}
+
+	@Test
+	void 받은_스크린샷이_모두_이상하면_빈_목록이고_경고를_남긴다(CapturedOutput output) {
+		assertThat(parseScreenshots("[{\"id\": 1}, {\"id\": 2}]")).isEmpty();
+		assertThat(output).contains("[collect] 스크린샷 없이 저장 appId=10 사유=정상인 주소가 없음 받은수=2");
+	}
+
+	@Test
+	void 모양이_이상한_스크린샷은_그_장만_건너뛰고_뒤의_정상인_장으로_채운다() {
+		String good = IMAGE + "x.jpg";
+		String items = String.join(",", "null", "1", "\"" + good + "\"", "[]", "{}",
+				"{\"path_thumbnail\": \"" + good + "\"}",
+				"{\"path_full\": \"" + good + "\"}",
+				"{\"path_thumbnail\": \"" + good + "\", \"path_full\": null}",
+				"{\"path_thumbnail\": 1, \"path_full\": \"" + good + "\"}",
+				"{\"path_thumbnail\": \"\", \"path_full\": \"" + good + "\"}",
+				shot("a"), "{}", shot("b"), shot("c"), shot("d"), shot("e"), shot("f"));
+
+		assertThat(parseScreenshots("[" + items + "]")).containsExactly(
+				screenshot("a"), screenshot("b"), screenshot("c"), screenshot("d"), screenshot("e"));
+	}
+
+	@Test
+	void Steam_이미지_서버의_https_주소가_아닌_스크린샷은_건너뛴다() {
+		String good = IMAGE + "x.jpg";
+		for (String bad : new String[] {
+				"http://shared.akamai.steamstatic.com/a.jpg",
+				"//shared.akamai.steamstatic.com/a.jpg",
+				"javascript:alert(1)",
+				"https://steamstatic.com/a.jpg",
+				"https://evilsteamstatic.com/a.jpg",
+				"https://x.steamstatic.com.evil.com/a.jpg",
+				"https://steamstatic.com.evil.com/a.jpg",
+				"https://x.steamstatic.com@evil.com/",
+				"https://user@x.steamstatic.com/a.jpg",
+				"https://evil.com/x.steamstatic.com",
+				"https://evil.com/?a=.steamstatic.com",
+				"https://x.steamstatic.com/a b.jpg",
+				"https://"}) {
+			// 두 주소 중 하나만 이상해도 그 장을 뺀다
+			assertThat(parseScreenshots("[" + shot(bad, good) + "," + shot(good, bad) + "]")).as(bad).isEmpty();
+		}
+		assertThat(parseScreenshots("[" + shot("https://cdn.steamstatic.com/a.jpg", good) + "]")).hasSize(1);
+	}
+
+	private List<Screenshot> parseScreenshots(String json) {
+		return parser.parse(10, "{\"10\": {\"success\": true, \"data\": {\"name\": \"X\", \"screenshots\": " + json + "}}}")
+				.screenshots();
+	}
+
+	private static String shot(String name) {
+		return shot(screenshot(name).thumbnailUrl(), screenshot(name).fullUrl());
+	}
+
+	private static String shot(String thumbnailUrl, String fullUrl) {
+		return "{\"id\": 0, \"path_thumbnail\": \"" + thumbnailUrl + "\", \"path_full\": \"" + fullUrl + "\"}";
+	}
+
+	private static Screenshot screenshot(String name) {
+		return new Screenshot(IMAGE + name + ".600x338.jpg?t=1", IMAGE + name + ".1920x1080.jpg?t=1");
 	}
 
 	@Test

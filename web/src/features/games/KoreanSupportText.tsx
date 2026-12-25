@@ -1,7 +1,7 @@
 import { Check, Minus, X } from 'lucide-react'
 
 /**
- * 목록용 짧은 한국어 지원 표시: "한국어 자막 ✓ · 음성 ✕". ✓·✕·– 는 같은 크기 아이콘으로 그린다.
+ * 목록과 상세 머리(모바일)에 쓰는 짧은 한국어 지원 표시: "한국어 자막 ✓ · 음성 ✕". ✓·✕·– 는 같은 크기 아이콘으로 그린다.
  * 화면 읽기는 숨긴 전체 문구만 한 번 읽는다. 툴팁(title)은 화면 읽기에서 뺀 쪽에 두어 같은 말을 두 번 읽지 않게 한다.
  */
 export function KoreanSupportText({ text, voice }: { text: boolean | null; voice: boolean | null }) {

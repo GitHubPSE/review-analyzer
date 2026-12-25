@@ -65,6 +65,14 @@ export interface GameSummary {
 /** catalog.dto.GameFeature. Steam 카테고리 중 화면에 보여 줄 플레이 방식 */
 export type GameFeature = 'SINGLE_PLAYER' | 'MULTI_PLAYER' | 'CO_OP' | 'CONTROLLER'
 
+/** catalog.dto.ScreenshotResponse. Steam 상점 스크린샷 1장. 그림은 Steam 주소에서 바로 받는다 */
+export interface Screenshot {
+  /** 작은 그림(600x338) */
+  thumbnailUrl: string
+  /** 큰 그림(1920x1080). 화면 가득 띄울 때만 받는다 */
+  fullUrl: string
+}
+
 /**
  * catalog.dto.GameDetailResponse.
  * 물음표가 붙은 필드는 웹이 API보다 먼저 배포된 동안 없을 수 있다
@@ -76,6 +84,8 @@ export interface GameDetail {
   name: string | null
   shortDescription: string | null
   headerImageUrl: string | null
+  /** 스크린샷 최대 5장, 상점에 나오는 순서. 아직 받지 못했거나 순위 밖이면 빈 배열 */
+  screenshots?: Screenshot[]
   /** Steam의 한국어 출시일 문자열(예: "2022년 2월 25일") */
   releaseDateText: string | null
   /** releaseDateText를 파싱한 값, yyyy-MM-dd. 파싱 실패 시 null */

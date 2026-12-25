@@ -89,7 +89,7 @@ LLM 분석은 기본으로 꺼져 있습니다(`ANALYSIS_ENABLED=false`). 켜려
 | 메서드 | 경로 | 설명 |
 |---|---|---|
 | GET | `/api/games` | Steam 최고 인기 순위 목록 (`includeFree=false`면 유료 게임만) |
-| GET | `/api/games/{id}` | 게임 상세(장르, 개발사·배급사, 메타크리틱 점수, 싱글·멀티·협동·컨트롤러 지원), 순위(무료 포함·유료), 최근 가격, 90일 가격 추이. 순위 밖 게임은 `ranked=false`와 바뀌지 않는 정보만 |
+| GET | `/api/games/{id}` | 게임 상세(장르, 개발사·배급사, 메타크리틱 점수, 싱글·멀티·협동·컨트롤러 지원), 스크린샷(`screenshots`, 최대 5장), 순위(무료 포함·유료), 최근 가격, 90일 가격 추이. 순위 밖 게임은 `ranked=false`와 바뀌지 않는 정보만 |
 | GET | `/api/games/{id}/reviews?sort=&aspect=&value=&cursor=&size=` | 점수에 쓰는 한국어 리뷰. `sort=recent`(최신순, 기본)·`helpful`(도움이 됨 순). `aspect=performance&value=negative`처럼 분석 항목으로 거를 수 있고(`value`는 생략 가능), 리뷰마다 언급한 항목(`aspects`)을 함께 줌. 다음 페이지는 `nextCursor` |
 | GET | `/api/games/{id}/aspects` | 항목별 리뷰 분석 집계 (언급 수·긍정 비율·등급·참고용 구분, 강점·약점 최대 2개씩, 한국어·영어 분석 건수, 난이도·분량은 가장 많은 값) |
 

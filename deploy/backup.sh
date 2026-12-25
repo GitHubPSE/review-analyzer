@@ -25,7 +25,11 @@ run_backup() {
   tmp="$file.tmp"
   # 임시 파일에 쓰고 성공했을 때만 이름을 바꾼다. 중간에 끊기면 .dump 파일이 남지 않는다.
   if pg_dump --format=custom --file="$tmp"; then
-    mv "$tmp" "$file"
+    # run_backup || true 로 부르면 set -e 가 꺼지므로 실패를 직접 본다
+    if ! mv "$tmp" "$file"; then
+      log "실패: 임시 파일 이름을 바꾸지 못함"
+      return 1
+    fi
     log "완료: $(basename "$file") ($(du -h "$file" | cut -f1))"
   else
     rm -f "$tmp"
@@ -47,7 +51,8 @@ seconds_until_next() {
 }
 
 mkdir -p "$BACKUP_DIR"
-rm -f "$BACKUP_DIR"/*.tmp
+# 다른 컨테이너(수동·정기)가 지금 쓰고 있을 수 있어, 하루 넘게 남은 임시 파일만 지운다
+find "$BACKUP_DIR" -maxdepth 1 -name "*.tmp" -mmin +1440 -delete
 
 if [[ "${1:-}" == "now" ]]; then
   run_backup

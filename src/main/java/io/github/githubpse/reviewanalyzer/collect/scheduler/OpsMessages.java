@@ -43,6 +43,9 @@ public final class OpsMessages {
 			if (!r.rankingFromStore()) {
 				lines.add("⚠ 상점 순위 받기 실패, 마지막 순위로 수집");
 			}
+			if (r.keptRanking().isPresent()) {
+				lines.add("⚠ 고른 게임이 너무 적어 순위를 바꾸지 않음");
+			}
 			if (r.blocked()) {
 				lines.add("⛔ 차단이 계속돼 오늘 수집 중단");
 			}
@@ -57,7 +60,7 @@ public final class OpsMessages {
 	}
 
 	/**
-	 * ❌ 한 단계라도 중단·예외(다음 버전 분석의 실패율·오류 중단 포함), ⚠️ 게임 실패·리뷰 0건 게임·마지막 순위 사용·분석 건너뜀,
+	 * ❌ 한 단계라도 중단·예외(다음 버전 분석의 실패율·오류 중단 포함), ⚠️ 게임 실패·리뷰 0건 게임·마지막 순위 사용·순위 유지·분석 건너뜀,
 	 * 그 밖은 ✅
 	 */
 	static String status(DailyReport report) {
@@ -73,7 +76,7 @@ public final class OpsMessages {
 			return FAIL;
 		}
 		CollectJob.Result r = collect.value();
-		if (r.failed() > 0 || r.noReviews() > 0 || !r.rankingFromStore()
+		if (r.failed() > 0 || r.noReviews() > 0 || !r.rankingFromStore() || r.keptRanking().isPresent()
 				|| stop.filter(s -> s == StopReason.SKIPPED).isPresent()) {
 			return WARN;
 		}
@@ -86,6 +89,11 @@ public final class OpsMessages {
 
 	static String blocked(Instant at) {
 		return failure("수집 중단", at, "차단 응답이 계속돼 오늘 수집을 멈춤 (기존 데이터로 운영)");
+	}
+
+	static String rankingKept(Instant at, CollectJob.KeptRanking kept) {
+		return failure("순위 유지", at, "고른 게임이 " + count(kept.selected()) + "개뿐이라 순위를 바꾸지 않음 (마지막 순위 "
+				+ count(kept.previous()) + "개로 운영)");
 	}
 
 	static String collectError(Instant at, Exception e) {

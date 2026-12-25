@@ -169,11 +169,12 @@ class OpsMessagesTest {
 	private static CollectJob.Result collect(int succeeded, int free, int failed, int noReviews, boolean blocked,
 			boolean fromStore) {
 		return new CollectJob.Result(succeeded, 3, failed, blocked, noReviews, free, 0,
-				Duration.ofMinutes(41).plusSeconds(12), fromStore, ReviewQualityStatsFixture.of(12_345, 0, 500, 600, 134));
+				Duration.ofMinutes(41).plusSeconds(12), fromStore, Optional.empty(),
+				ReviewQualityStatsFixture.of(12_345, 0, 500, 600, 134));
 	}
 
 	private static CollectJob.Result collectWith(ReviewQualityStats quality) {
-		return new CollectJob.Result(100, 3, 0, false, 0, 12, 0, Duration.ofMinutes(41), true, quality);
+		return new CollectJob.Result(100, 3, 0, false, 0, 12, 0, Duration.ofMinutes(41), true, Optional.empty(), quality);
 	}
 
 	private static Optional<AnalysisJob.Run> analysis(StopReason stop, int succeeded, int failed, long remaining,

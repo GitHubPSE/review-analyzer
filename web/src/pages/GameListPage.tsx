@@ -34,10 +34,10 @@ export function GameListPage() {
       <title>Review Analyzer · 이 게임, 나한테 맞을까?</title>
       <div className="mb-6 flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
         <div className="space-y-1">
-          <h1 className="font-heading text-2xl font-bold tracking-tight">
+          <h1 className="flex flex-wrap items-center gap-x-2 font-heading text-2xl font-bold tracking-tight">
             Steam 최고 인기 순위
             {rankedDate && (
-              <span className="ml-2 align-middle text-xs font-normal tracking-normal text-muted-foreground/70">
+              <span className="text-xs font-normal whitespace-nowrap tracking-normal text-muted-foreground">
                 ({rankedDate} 기준)
               </span>
             )}

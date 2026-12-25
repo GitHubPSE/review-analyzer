@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import { useRef, useState, type ReactNode } from 'react'
 import { ArrowLeft } from 'lucide-react'
 import { Link, useParams } from 'react-router'
+import { blockingError } from '@/api/blockingError'
 import { ApiError } from '@/api/client'
 import { gameQuery } from '@/api/queries'
 import type { RatingAspectKey, ReviewAspectFilter } from '@/api/types'
@@ -17,6 +18,7 @@ import { useScrolledPast } from '@/features/game-detail/useScrolledPast'
 import { useStickyTop } from '@/features/game-detail/useStickyTop'
 import { shouldScrollToReviews, toggleAspect } from '@/features/reviews/reviewFilter'
 import { ReviewSection } from '@/features/reviews/ReviewSection'
+import { scrollBehavior } from '@/lib/motion'
 import { decodeHtmlEntities } from '@/lib/text'
 import { TITLE_BAR_HEIGHT } from '@/lib/titleBar'
 import { NotFoundContent } from './NotFoundPage'
@@ -41,13 +43,14 @@ function GameDetail({ gameId }: { gameId: number }) {
   const query = useQuery(gameQuery(gameId))
   const name = useScrolledPast<HTMLHeadingElement>()
 
-  if (query.isPending) return <GameDetailSkeleton />
-  if (query.isError) {
-    if (query.error instanceof ApiError && query.error.isNotFound) {
+  const error = blockingError(query)
+  if (error) {
+    if (error instanceof ApiError && error.isNotFound) {
       return <NotFoundContent message="게임을 찾을 수 없습니다." />
     }
-    return <ErrorMessage error={query.error} onRetry={() => query.refetch()} />
+    return <ErrorMessage error={error} onRetry={() => query.refetch()} />
   }
+  if (!query.data) return <GameDetailSkeleton />
 
   const game = query.data
   const title = <title>{`${game.name ? decodeHtmlEntities(game.name) : '게임 상세'} · Review Analyzer`}</title>
@@ -113,11 +116,6 @@ function GameDetailBody({ gameId, steamAppId }: { gameId: number; steamAppId: nu
   )
 }
 
-/** "동작 줄이기"를 켠 사람은 바로 이동한다 */
-function scrollBehavior(): ScrollBehavior {
-  return window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth'
-}
-
 /** 본문: lg 이상은 왼쪽 항목별 분석(430px) · 오른쪽 유저 리뷰, lg 미만은 분석 → 리뷰 순으로 쌓는다 */
 const BODY_GRID = 'grid gap-6 lg:grid-cols-[430px_minmax(0,1fr)] lg:items-start'
 
@@ -139,8 +137,8 @@ function GameDetailSkeleton() {
     <div className="space-y-6" aria-busy="true" aria-label="불러오는 중">
       <GameInfoSkeleton />
       <div className={BODY_GRID}>
-        <Skeleton className="h-96 rounded-xl" />
-        <Skeleton className="h-96 rounded-xl" />
+        <Skeleton className="h-96 rounded-xl border bg-card" />
+        <Skeleton className="h-96 rounded-xl border bg-card" />
       </div>
     </div>
   )
