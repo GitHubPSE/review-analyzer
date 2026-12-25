@@ -4,6 +4,7 @@ import type { Review } from '@/api/types'
 import { Badge } from '@/components/ui/badge'
 import { reviewAspectMarks } from '@/features/aspects/aspects'
 import { NEGATIVE_CHIP_CLASS, POSITIVE_CHIP_CLASS } from '@/features/aspects/aspectTone'
+import { TITLE_BAR_HEIGHT } from '@/lib/titleBar'
 import { cn } from '@/lib/utils'
 import { formatCount, formatInstantDate, formatPlaytime } from '@/lib/format'
 import { stripBBCode } from './bbcode'
@@ -24,9 +25,9 @@ export function ReviewItem({ review }: { review: Review }) {
 
   function toggle() {
     if (expanded) {
-      // 긴 리뷰를 다 읽고 접으면 리뷰 머리가 화면 위로 사라지므로 다시 보이게 한다
+      // 긴 리뷰를 다 읽고 접으면 리뷰 머리가 화면 위나 고정된 이름 띠 뒤로 사라지므로 다시 보이게 한다
       const top = articleRef.current?.getBoundingClientRect().top ?? 0
-      if (top < 0) articleRef.current?.scrollIntoView({ block: 'start' })
+      if (top < TITLE_BAR_HEIGHT) articleRef.current?.scrollIntoView({ block: 'start' })
     }
     setExpanded(!expanded)
   }

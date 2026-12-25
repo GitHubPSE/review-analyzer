@@ -10,12 +10,15 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { AspectAnalysisSection } from '@/features/game-detail/AspectAnalysisSection'
 import { aspectRowId } from '@/features/game-detail/aspectRowId'
 import { GameInfo, GameInfoSkeleton } from '@/features/game-detail/GameInfo'
+import { GameTitleBar } from '@/features/game-detail/GameTitleBar'
 import { HighlightBand } from '@/features/game-detail/HighlightBand'
 import { UnrankedGame } from '@/features/game-detail/UnrankedGame'
+import { useScrolledPast } from '@/features/game-detail/useScrolledPast'
 import { useStickyTop } from '@/features/game-detail/useStickyTop'
 import { shouldScrollToReviews, toggleAspect } from '@/features/reviews/reviewFilter'
 import { ReviewSection } from '@/features/reviews/ReviewSection'
 import { decodeHtmlEntities } from '@/lib/text'
+import { TITLE_BAR_HEIGHT } from '@/lib/titleBar'
 import { NotFoundContent } from './NotFoundPage'
 
 export function GameDetailPage() {
@@ -36,6 +39,7 @@ export function GameDetailPage() {
 
 function GameDetail({ gameId }: { gameId: number }) {
   const query = useQuery(gameQuery(gameId))
+  const name = useScrolledPast<HTMLHeadingElement>()
 
   if (query.isPending) return <GameDetailSkeleton />
   if (query.isError) {
@@ -60,7 +64,8 @@ function GameDetail({ gameId }: { gameId: number }) {
   return (
     <>
       {title}
-      <GameInfo game={game} />
+      <GameTitleBar game={game} visible={name.past} />
+      <GameInfo game={game} nameRef={name.ref} />
       <HighlightBand gameId={game.id} />
       <GameDetailBody key={game.id} gameId={game.id} steamAppId={game.steamAppId} />
     </>
@@ -79,7 +84,8 @@ function GameDetailBody({ gameId, steamAppId }: { gameId: number; steamAppId: nu
     const next = toggleAspect(filter, aspect)
     setFilter(next)
     const title = reviewTitleRef.current
-    if (title && shouldScrollToReviews(title.getBoundingClientRect(), window.innerHeight, next !== null)) {
+    const viewport = { width: window.innerWidth, height: window.innerHeight }
+    if (title && shouldScrollToReviews(title.getBoundingClientRect(), viewport, next !== null)) {
       title.scrollIntoView({ block: 'start', behavior: scrollBehavior() })
     }
   }
@@ -117,10 +123,10 @@ const BODY_GRID = 'grid gap-6 lg:grid-cols-[430px_minmax(0,1fr)] lg:items-start'
 
 /**
  * 무한 스크롤로 길어지는 리뷰 옆에서 분석이 따라오게 한다(lg 이상).
- * 화면보다 길면 아래 끝이 보이는 자리에 고정해 잘리지 않게 한다(useStickyTop)
+ * 위에 고정되는 게임 이름 띠를 비켜 두고, 화면보다 길면 아래 끝이 보이는 자리에 고정해 잘리지 않게 한다(useStickyTop)
  */
 function StickyColumn({ children }: { children: ReactNode }) {
-  const sticky = useStickyTop<HTMLDivElement>(16)
+  const sticky = useStickyTop<HTMLDivElement>(TITLE_BAR_HEIGHT + 16, 16)
   return (
     <div ref={sticky.ref} className="lg:sticky" style={{ top: sticky.top }}>
       {children}

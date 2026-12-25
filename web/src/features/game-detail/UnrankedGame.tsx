@@ -4,6 +4,7 @@ import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { GameImage } from '@/features/games/GameImage'
+import { gameName } from '@/features/games/gameText'
 import { KoreanSupportBadges } from '@/features/games/KoreanSupportBadges'
 import { formatRankedDate } from '@/lib/format'
 import { decodeHtmlEntities } from '@/lib/text'
@@ -28,7 +29,7 @@ export function UnrankedGame({ game }: { game: GameDetail }) {
         <div className="flex flex-col gap-3">
           <div className="flex flex-wrap items-center gap-2">
             <h1 className="font-heading text-2xl font-bold tracking-tight">
-              {game.name ? decodeHtmlEntities(game.name) : `Steam 앱 ${game.steamAppId}`}
+              {gameName(game)}
             </h1>
             {game.free && <Badge variant="secondary">무료</Badge>}
           </div>

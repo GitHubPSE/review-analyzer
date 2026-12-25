@@ -133,3 +133,8 @@
     @apply font-sans;
     }
 }
+
+/* 상세 화면은 위에 게임 이름 띠가 고정되므로, 이동한 자리가 띠에 가려지지 않게 띠 높이만큼 띄운다(lib/titleBar.ts 와 같은 값) */
+html:has([data-game-title-bar]) {
+  scroll-padding-top: 3rem;
+}
