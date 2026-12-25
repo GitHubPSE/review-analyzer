@@ -11,6 +11,7 @@
 --   3위 Counter-Strike 2: 무료 게임, 가격 이력 없음, 한국어 리뷰 12건
 --   4위 Stardew Valley  : 영어 리뷰만 있음 → 한국어 리뷰 없음 화면
 --   5위 (수집 중)        : 이름·이미지·평가가 없는 수집 중 카드
+--   장르는 수집 중 게임만 없고(Stardew 는 3개라 목록에서 2개만 보이는지 확인), 메타크리틱은 CS2 만 없다
 
 DELETE FROM review WHERE game_id IN (SELECT id FROM game WHERE steam_app_id IN (1245620, 1086940, 413150, 730, 1091500));
 DELETE FROM game_price_history WHERE game_id IN (SELECT id FROM game WHERE steam_app_id IN (1245620, 1086940, 413150, 730, 1091500));
@@ -45,6 +46,20 @@ VALUES
      now() - interval '3 hours', now() - interval '3 days', 'game', 3, now() - interval '3 hours'),
     (1091500, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
      NULL, NULL, NULL, 5, now() - interval '3 hours');
+
+-- 장르(Steam 장르 번호와 한국어 이름). 이름표는 지우지 않으므로 있으면 그대로 둔다. 수집 중 게임은 장르가 없다
+INSERT INTO genre (id, name) VALUES (1, '액션'), (3, 'RPG'), (23, '인디'), (25, '어드벤처'), (28, '시뮬레이션'), (37, '무료 플레이')
+ON CONFLICT (id) DO NOTHING;
+INSERT INTO game_genre (game_id, genre_id)
+SELECT g.id, v.genre_id
+FROM game g
+JOIN (VALUES (1245620, 1), (1245620, 3), (1086940, 3), (1086940, 25), (413150, 23), (413150, 28), (413150, 3),
+             (730, 1), (730, 37)) AS v(app_id, genre_id) ON v.app_id = g.steam_app_id;
+
+-- 메타크리틱 점수(지어낸 값). 상자 색 세 구간(75 이상·50~74·49 이하)과 점수 없음을 모두 보려고 나눠 둔다
+UPDATE game g SET metacritic_score = v.score
+FROM (VALUES (1245620, 94), (1086940, 68), (413150, 45)) AS v(app_id, score)
+WHERE g.steam_app_id = v.app_id;
 
 -- 가격: Steam 원본 단위(KRW x 100). 무료 게임과 수집 중 게임은 이력이 없다
 INSERT INTO game_price_history (game_id, currency, initial_price, final_price, discount_percent, collected_date)

@@ -1,11 +1,15 @@
 package io.github.githubpse.reviewanalyzer.catalog.repository;
 
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
 /**
- * 게임의 장르·카테고리 연결(game_genre, game_category)과 이름표(genre, category) 저장.
+ * 게임의 장르·카테고리 연결(game_genre, game_category)과 이름표(genre, category) 저장, 목록용 장르 읽기.
  * 엔티티 없이 고정 쿼리 몇 개로 응답과 맞춘다: 이름 넣기·바꾸기 1번, 없어진 연결 빼기 1번, 새 연결 넣기 1번.
  * 그대로인 연결과 이름은 건드리지 않고, 아무 게임도 쓰지 않게 된 이름표는 지우지 않는다(남아도 무해).
  * 호출한 쪽 트랜잭션 안에서 실행된다.
@@ -43,6 +47,29 @@ public class GameTagRepository {
 	/** 게임의 카테고리 연결을 namesById(Steam 카테고리 id → 이름)와 같게 맞춘다. 비어 있으면 연결을 모두 뺀다 */
 	public void replaceCategories(long gameId, Map<Integer, String> namesById) {
 		replace(Kind.CATEGORY, gameId, namesById);
+	}
+
+	/**
+	 * 여러 게임의 장르 이름을 한 번의 쿼리로 읽는다(게임 id → Steam 장르 번호 순 이름). 장르가 없는 게임은 결과에 없다.
+	 * 목록 화면이 게임 수만큼 쿼리를 보내지 않게 하려는 것이다.
+	 */
+	public Map<Long, List<String>> findGenreNames(Collection<Long> gameIds) {
+		if (gameIds.isEmpty()) {
+			return Map.of();
+		}
+		Map<Long, List<String>> names = new HashMap<>();
+		jdbcClient.sql("""
+				SELECT gg.game_id, g.name
+				FROM game_genre gg
+				JOIN genre g ON g.id = gg.genre_id
+				WHERE gg.game_id = ANY(CAST(:ids AS BIGINT[]))
+				ORDER BY gg.game_id, gg.genre_id
+				""")
+				.param("ids", gameIds.toArray(Long[]::new))
+				.query((rs, rowNum) -> Map.entry(rs.getLong("game_id"), rs.getString("name")))
+				.list()
+				.forEach(row -> names.computeIfAbsent(row.getKey(), id -> new ArrayList<>()).add(row.getValue()));
+		return names;
 	}
 
 	private void replace(Kind kind, long gameId, Map<Integer, String> namesById) {

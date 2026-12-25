@@ -13,12 +13,15 @@ import io.github.githubpse.reviewanalyzer.catalog.entity.GamePriceHistory;
 import io.github.githubpse.reviewanalyzer.catalog.exception.GameNotFoundException;
 import io.github.githubpse.reviewanalyzer.catalog.repository.GamePriceHistoryRepository;
 import io.github.githubpse.reviewanalyzer.catalog.repository.GameRepository;
+import io.github.githubpse.reviewanalyzer.catalog.repository.GameTagRepository;
 import jakarta.persistence.EntityManager;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -27,7 +30,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 
 @RepositoryTest
-@Import({GameQueryService.class, GameQueryServiceTest.FixedClock.class})
+@Import({GameQueryService.class, GameTagRepository.class, GameQueryServiceTest.FixedClock.class})
 class GameQueryServiceTest {
 
 	/** 2026-11-15 08:00 KST (UTC 로는 11-14). 가격 기간은 KST 날짜 기준이어야 한다. */
@@ -52,6 +55,9 @@ class GameQueryServiceTest {
 
 	@Autowired
 	EntityManager em;
+
+	@Autowired
+	GameTagRepository gameTagRepository;
 
 	@Test
 	void 유료만_보는_목록은_순위에_든_유료_게임을_상점_순위순으로_보여주고_1부터_다시_매긴다() {
@@ -96,6 +102,32 @@ class GameQueryServiceTest {
 		assertThat(games).extracting(GameSummaryResponse::storeRank).containsExactly(2, 4);
 		assertThat(service.getGames(false)).extracting(GameSummaryResponse::steamAppId)
 				.contains(999_351L, 999_353L).doesNotContain(999_352L);
+	}
+
+	@Test
+	void 목록은_출시일_추천_수_장르_메타크리틱_점수를_함께_준다() {
+		Game elden = ranked(readyGame(999_371L, "Elden", false), 1);
+		elden.updateDetails("Elden", "설명", "https://img", true, false, "2022년 2월 25일", LocalDate.of(2022, 2, 25), false, false);
+		elden.updateCredits(List.of("FromSoftware, Inc."), List.of("Bandai Namco"), 94);
+		Game plain = ranked(readyGame(999_372L, "Plain", false), 2);
+		gameRepository.save(elden);
+		gameTagRepository.replaceGenres(elden.getId(), new LinkedHashMap<>(Map.of(3, "RPG", 1, "액션")));
+		flushAndClear();
+
+		List<GameSummaryResponse> games = service.getGames(true).stream()
+				.filter(g -> Set.of(999_371L, 999_372L).contains(g.steamAppId()))
+				.toList();
+
+		GameSummaryResponse first = games.get(0);
+		assertThat(first.releaseDate()).isEqualTo(LocalDate.of(2022, 2, 25));
+		assertThat(first.totalPositive()).isEqualTo(900);
+		assertThat(first.totalNegative()).isEqualTo(100);
+		// Steam 장르 번호 순(1 액션, 3 RPG)
+		assertThat(first.genres()).containsExactly("액션", "RPG");
+		assertThat(first.metacriticScore()).isEqualTo(94);
+		assertThat(games.get(1).id()).isEqualTo(plain.getId());
+		assertThat(games.get(1).genres()).isEmpty();
+		assertThat(games.get(1).metacriticScore()).isNull();
 	}
 
 	@Test

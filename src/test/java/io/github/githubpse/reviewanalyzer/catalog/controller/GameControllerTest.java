@@ -35,9 +35,10 @@ class GameControllerTest {
 	void 게임_목록을_공통_응답_형식으로_반환한다() {
 		given(gameQueryService.getGames(true)).willReturn(List.of(
 				new GameSummaryResponse(1L, 1245620L, GameStatus.READY, "ELDEN RING", "https://img", false,
-						true, false, 8, "매우 긍정적", 1000, 62, 62, Instant.parse("2026-11-27T16:00:00Z"), price),
+						true, false, 8, "매우 긍정적", 1000, LocalDate.of(2022, 2, 25), 900, 100, List.of("액션", "RPG"), 94,
+						62, 62, Instant.parse("2026-11-27T16:00:00Z"), price),
 				new GameSummaryResponse(2L, 999L, GameStatus.COLLECTING, null, null, null,
-						null, null, null, null, null, null, null, null, null)));
+						null, null, null, null, null, null, null, null, List.of(), null, null, null, null, null)));
 
 		assertThat(mvc.get().uri("/api/games"))
 				.hasStatusOk()
@@ -48,6 +49,13 @@ class GameControllerTest {
 					json.assertThat().extractingPath("$.data[0].reviewScoreLabel").isEqualTo("매우 긍정적");
 					json.assertThat().extractingPath("$.data[0].price.finalPrice").isEqualTo(45360);
 					json.assertThat().extractingPath("$.data[0].rank").isEqualTo(62);
+					json.assertThat().extractingPath("$.data[0].releaseDate").isEqualTo("2022-02-25");
+					json.assertThat().extractingPath("$.data[0].totalPositive").isEqualTo(900);
+					json.assertThat().extractingPath("$.data[0].totalNegative").isEqualTo(100);
+					json.assertThat().extractingPath("$.data[0].genres").isEqualTo(List.of("액션", "RPG"));
+					json.assertThat().extractingPath("$.data[0].metacriticScore").isEqualTo(94);
+					json.assertThat().extractingPath("$.data[1].genres").isEqualTo(List.of());
+					json.assertThat().extractingPath("$.data[1].metacriticScore").isNull();
 					json.assertThat().extractingPath("$.data[0].storeRank").isEqualTo(62);
 					json.assertThat().extractingPath("$.data[0].storeRankedAt").isEqualTo("2026-11-27T16:00:00Z");
 					json.assertThat().extractingPath("$.data[1].status").isEqualTo("COLLECTING");
