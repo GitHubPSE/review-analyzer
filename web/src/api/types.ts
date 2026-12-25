@@ -129,7 +129,15 @@ export interface ReviewPage {
 }
 
 /** 평가형 분석 항목 키. analysis.dto.Aspect 의 RATING */
-export type RatingAspectKey = 'gameplay' | 'story' | 'graphics' | 'sound' | 'performance' | 'value' | 'service'
+export type RatingAspectKey =
+  | 'fun'
+  | 'gameplay'
+  | 'story'
+  | 'graphics'
+  | 'sound'
+  | 'performance'
+  | 'value'
+  | 'service'
 
 /** analysis.dto.AspectLabel. Steam 평가 단계 이름을 따르지만 경계는 서비스 기준이다 */
 export type AspectLabel =
@@ -165,8 +173,8 @@ export interface AspectSummary {
   /** ISO 시각(UTC). 분석이 없으면 null */
   lastAnalyzedAt: string | null
   /**
-   * 항목 키 → 집계. 화면은 평가형만 읽고 모르는 키(지금 오는 난이도·분량 difficulty·length 포함)는 무시한다.
-   * 분석 버전에 따라 항목이 늘거나 빠질 수 있어 평가형 키도 없을 수 있다
+   * 항목 키 → 집계. 화면은 평가형만 읽고 모르는 키(aspect-v4 의 난이도·분량 difficulty·length)는 무시한다.
+   * 분석 버전에 따라 항목이 달라 평가형 키도 없을 수 있다(aspect-v4 에는 fun 이 없다)
    */
   aspects: Partial<Record<RatingAspectKey, RatingAspectStat>>
 }

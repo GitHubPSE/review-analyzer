@@ -32,57 +32,95 @@ describe('formatPercent', () => {
 })
 
 describe('항목 목록', () => {
-  it('평가형 7개를 정해진 순서로 둔다', () => {
-    expect(RATING_ASPECTS.map((a) => a.key)).toEqual([
-      'gameplay',
-      'story',
-      'graphics',
-      'sound',
-      'performance',
-      'value',
-      'service',
+  it('평가형 8개를 정해진 이름과 순서로 둔다', () => {
+    expect(RATING_ASPECTS.map((a) => [a.key, a.label])).toEqual([
+      ['fun', '재미'],
+      ['gameplay', '게임성'],
+      ['story', '스토리'],
+      ['graphics', '비주얼'],
+      ['sound', '사운드'],
+      ['performance', '최적화'],
+      ['value', '가성비'],
+      ['service', '운영'],
     ])
+  })
+
+  it('짧은 설명은 헷갈리는 재미와 게임성에만 있다', () => {
+    expect(RATING_ASPECTS.filter((a) => a.hint).map((a) => a.key)).toEqual(['fun', 'gameplay'])
   })
 })
 
 describe('presentRatingAspects', () => {
-  const stat = (label: AspectLabel | null): RatingAspectStat => ({
-    mentionCount: 20,
+  type Aspects = Partial<Record<RatingAspectKey, RatingAspectStat>>
+  const stat = (label: AspectLabel | null, mentionCount = 20): RatingAspectStat => ({
+    mentionCount,
     mentionRate: 10,
-    positiveCount: 15,
-    negativeCount: 5,
+    positiveCount: mentionCount,
+    negativeCount: 0,
     mixedCount: 0,
-    positiveRate: 75,
+    positiveRate: 100,
     label,
   })
-  const all = (labels: Partial<Record<RatingAspectKey, AspectLabel | null>> = {}) =>
-    Object.fromEntries(RATING_ASPECTS.map((a) => [a.key, stat(labels[a.key] ?? null)])) as Record<
-      RatingAspectKey,
-      RatingAspectStat
-    >
-
-  it('리뷰 부족 항목도 정해진 순서의 제자리에 둔다', () => {
-    const present = presentRatingAspects(all({ gameplay: 'POSITIVE', graphics: 'MIXED', service: 'NEGATIVE' }))
-    expect(present.map((a) => a.key)).toEqual(RATING_ASPECTS.map((a) => a.key))
-    expect(present[1]).toMatchObject({ key: 'story', label: '스토리', stat: { label: null } })
+  // 화면 순서가 응답 순서가 아니라 목록 순서에서 나오는지 보려고 일부러 섞어 둔다
+  const v4 = (): Aspects => {
+    const response = {
+      service: stat('NEGATIVE'),
+      gameplay: stat('POSITIVE'),
+      difficulty: { mentionCount: 14, topValue: 'hard', topRate: 78.6 },
+      story: stat('POSITIVE'),
+      graphics: stat('MIXED'),
+      length: { mentionCount: 10, topValue: 'long', topRate: 80 },
+      sound: stat('POSITIVE'),
+      performance: stat('MOSTLY_NEGATIVE'),
+      value: stat('POSITIVE'),
+    }
+    return response
+  }
+  const v5 = (): Aspects => ({
+    service: stat('NEGATIVE'),
+    gameplay: stat('POSITIVE'),
+    story: stat('POSITIVE'),
+    graphics: stat('MIXED'),
+    sound: stat('POSITIVE'),
+    performance: stat('MOSTLY_NEGATIVE'),
+    value: stat('POSITIVE'),
+    fun: stat('POSITIVE'),
   })
 
-  it('응답에 없는 항목은 건너뛴다', () => {
-    const { story: _story, sound: _sound, ...rest } = all()
-    expect(presentRatingAspects(rest).map((a) => a.key)).toEqual([
-      'gameplay',
-      'graphics',
-      'performance',
-      'value',
-      'service',
+  it('aspect-v4 응답이면 재미 없이 7개만 그리고 난이도·분량은 무시한다', () => {
+    expect(presentRatingAspects(v4()).map((a) => a.label)).toEqual([
+      '게임성',
+      '스토리',
+      '비주얼',
+      '사운드',
+      '최적화',
+      '가성비',
+      '운영',
     ])
   })
 
-  it('모르는 항목(난이도·분량 등)은 무시한다', () => {
-    const response = { ...all(), difficulty: { topValue: 'hard' }, length: { topValue: 'long' } }
-    expect(presentRatingAspects(response as Record<RatingAspectKey, RatingAspectStat>).map((a) => a.key)).toEqual(
-      RATING_ASPECTS.map((a) => a.key),
-    )
+  it('aspect-v5 응답이면 8개를 정해진 순서와 이름으로 그린다', () => {
+    expect(presentRatingAspects(v5()).map((a) => a.label)).toEqual([
+      '재미',
+      '게임성',
+      '스토리',
+      '비주얼',
+      '사운드',
+      '최적화',
+      '가성비',
+      '운영',
+    ])
+  })
+
+  it('aspect-v5 에서 언급이 적은 항목은 제자리에 리뷰 부족으로 둔다', () => {
+    const present = presentRatingAspects({ ...v5(), fun: stat(null, 2), sound: stat(null, 0) })
+    expect(present).toHaveLength(8)
+    expect(present[0]).toMatchObject({ key: 'fun', label: '재미', stat: { mentionCount: 2 } })
+    expect(present[4]).toMatchObject({ key: 'sound', label: '사운드', stat: { mentionCount: 0 } })
+    expect(present.filter((a) => aspectLabelText(a.stat.label) === '리뷰 부족').map((a) => a.key)).toEqual([
+      'fun',
+      'sound',
+    ])
   })
 
   it('항목 객체가 없으면 빈 목록', () => {
