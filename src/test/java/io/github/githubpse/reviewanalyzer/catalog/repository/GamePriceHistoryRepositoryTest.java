@@ -62,21 +62,26 @@ class GamePriceHistoryRepositoryTest {
 	}
 
 	@Test
-	void 게임마다_가장_최근_수집일의_가격을_한_건씩_가져온다() {
+	void 주어진_게임마다_가장_최근_수집일의_가격을_한_건씩_가져온다() {
 		Game other = gameRepository.saveAndFlush(Game.register(999_102L));
 		priceHistoryRepository.save(price(LocalDate.of(2026, 11, 13), 6480000L, 0));
 		priceHistoryRepository.save(price(LocalDate.of(2026, 11, 14), 3240000L, 50));
 		priceHistoryRepository.save(GamePriceHistory.of(other, "KRW", 1000000L, 1000000L, 0, LocalDate.of(2026, 11, 10)));
+		Game notListed = gameRepository.saveAndFlush(Game.register(999_103L));
+		priceHistoryRepository.save(GamePriceHistory.of(notListed, "KRW", 1000000L, 1000000L, 0, LocalDate.of(2026, 11, 14)));
+		Game withoutPrice = gameRepository.saveAndFlush(Game.register(999_104L));
 		priceHistoryRepository.flush();
 		em.clear();
 
-		List<GamePriceHistory> latest = priceHistoryRepository.findLatestOfEachGame();
+		List<GamePriceHistory> latest = priceHistoryRepository.findLatestOf(
+				new Long[] {game.getId(), other.getId(), withoutPrice.getId()});
 
 		assertThat(latest)
 				.extracting(p -> p.getGame().getId(), GamePriceHistory::getCollectedDate)
 				.containsExactlyInAnyOrder(
 						tuple(game.getId(), LocalDate.of(2026, 11, 14)),
 						tuple(other.getId(), LocalDate.of(2026, 11, 10)));
+		assertThat(priceHistoryRepository.findLatestOf(new Long[0])).isEmpty();
 	}
 
 	@Test
