@@ -1,14 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import type { AspectLabel, RatingAspectKey } from '@/api/types'
-import {
-  aspectLabelText,
-  aspectLabelTone,
-  formatPercent,
-  orderRatingAspects,
-  RATING_ASPECTS,
-  SCALE_ASPECTS,
-  scaleValueText,
-} from './aspects'
+import type { AspectLabel, RatingAspectKey, RatingAspectStat } from '@/api/types'
+import { aspectLabelText, aspectLabelTone, formatPercent, presentRatingAspects, RATING_ASPECTS } from './aspects'
 
 describe('aspectLabelText', () => {
   it('라벨 코드를 Steam 스토어와 같은 한국어 문구로 바꾼다', () => {
@@ -31,18 +23,6 @@ describe('aspectLabelTone', () => {
   })
 })
 
-describe('scaleValueText', () => {
-  it('난이도·분량 값을 한국어로 바꾸고 null이면 리뷰 부족', () => {
-    expect(scaleValueText('hard')).toBe('어려움')
-    expect(scaleValueText('long')).toBe('김')
-    expect(scaleValueText(null)).toBe('리뷰 부족')
-  })
-
-  it('모르는 값은 그대로 보여 준다', () => {
-    expect(scaleValueText('extreme')).toBe('extreme')
-  })
-})
-
 describe('formatPercent', () => {
   it('소수 첫째 자리가 0이면 정수로 보여 준다', () => {
     expect(formatPercent(86)).toBe('86%')
@@ -52,7 +32,7 @@ describe('formatPercent', () => {
 })
 
 describe('항목 목록', () => {
-  it('평가형 7개, 성향형 2개를 정해진 순서로 둔다', () => {
+  it('평가형 7개를 정해진 순서로 둔다', () => {
     expect(RATING_ASPECTS.map((a) => a.key)).toEqual([
       'gameplay',
       'story',
@@ -62,33 +42,51 @@ describe('항목 목록', () => {
       'value',
       'service',
     ])
-    expect(SCALE_ASPECTS.map((a) => a.key)).toEqual(['difficulty', 'length'])
   })
 })
 
-describe('orderRatingAspects', () => {
-  const stats = (labels: Partial<Record<RatingAspectKey, AspectLabel | null>>) =>
-    Object.fromEntries(RATING_ASPECTS.map((a) => [a.key, { label: labels[a.key] ?? null }])) as Record<
+describe('presentRatingAspects', () => {
+  const stat = (label: AspectLabel | null): RatingAspectStat => ({
+    mentionCount: 20,
+    mentionRate: 10,
+    positiveCount: 15,
+    negativeCount: 5,
+    mixedCount: 0,
+    positiveRate: 75,
+    label,
+  })
+  const all = (labels: Partial<Record<RatingAspectKey, AspectLabel | null>> = {}) =>
+    Object.fromEntries(RATING_ASPECTS.map((a) => [a.key, stat(labels[a.key] ?? null)])) as Record<
       RatingAspectKey,
-      { label: AspectLabel | null }
+      RatingAspectStat
     >
 
-  it('리뷰 부족 항목은 정해진 순서를 지켜 맨 아래로 보낸다', () => {
-    const ordered = orderRatingAspects(
-      stats({ gameplay: 'POSITIVE', graphics: 'MIXED', performance: 'MOSTLY_NEGATIVE', value: 'MIXED' }),
-    )
-    expect(ordered.map((a) => a.key)).toEqual([
+  it('리뷰 부족 항목도 정해진 순서의 제자리에 둔다', () => {
+    const present = presentRatingAspects(all({ gameplay: 'POSITIVE', graphics: 'MIXED', service: 'NEGATIVE' }))
+    expect(present.map((a) => a.key)).toEqual(RATING_ASPECTS.map((a) => a.key))
+    expect(present[1]).toMatchObject({ key: 'story', label: '스토리', stat: { label: null } })
+  })
+
+  it('응답에 없는 항목은 건너뛴다', () => {
+    const { story: _story, sound: _sound, ...rest } = all()
+    expect(presentRatingAspects(rest).map((a) => a.key)).toEqual([
       'gameplay',
       'graphics',
       'performance',
       'value',
-      'story',
-      'sound',
       'service',
     ])
   })
 
-  it('모두 리뷰 부족이면 원래 순서 그대로', () => {
-    expect(orderRatingAspects(stats({})).map((a) => a.key)).toEqual(RATING_ASPECTS.map((a) => a.key))
+  it('모르는 항목(난이도·분량 등)은 무시한다', () => {
+    const response = { ...all(), difficulty: { topValue: 'hard' }, length: { topValue: 'long' } }
+    expect(presentRatingAspects(response as Record<RatingAspectKey, RatingAspectStat>).map((a) => a.key)).toEqual(
+      RATING_ASPECTS.map((a) => a.key),
+    )
+  })
+
+  it('항목 객체가 없으면 빈 목록', () => {
+    expect(presentRatingAspects(undefined)).toEqual([])
+    expect(presentRatingAspects({})).toEqual([])
   })
 })
