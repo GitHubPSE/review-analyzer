@@ -138,3 +138,8 @@
 html:has([data-game-title-bar]) {
   scroll-padding-top: 3rem;
 }
+
+/* 스크린샷을 화면 가득 띄운 동안 뒤쪽 화면이 스크롤되지 않게 한다 */
+html:has(dialog[open]) {
+  overflow: hidden;
+}

@@ -71,6 +71,30 @@ FROM (VALUES
     (730, ARRAY['Valve'], ARRAY['Valve'])) AS v(app_id, developers, publishers)
 WHERE g.steam_app_id = v.app_id;
 
+-- 스크린샷(실제 Steam 주소). 5장·3장·0장(Stardew)·아직 수집 전인 예전 데이터(BG3, NULL)를 모두 보려고 나눠 둔다
+UPDATE game g SET screenshots = v.screenshots::jsonb
+FROM (VALUES
+    (1245620, '[
+        {"thumbnailUrl": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/1245620/ss_943bf6fe62352757d9070c1d33e50b92fe8539f1.600x338.jpg?t=1790290043",
+         "fullUrl": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/1245620/ss_943bf6fe62352757d9070c1d33e50b92fe8539f1.1920x1080.jpg?t=1790290043"},
+        {"thumbnailUrl": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/1245620/ss_dcdac9e4b26ac0ee5248bfd2967d764fd00cdb42.600x338.jpg?t=1790290043",
+         "fullUrl": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/1245620/ss_dcdac9e4b26ac0ee5248bfd2967d764fd00cdb42.1920x1080.jpg?t=1790290043"},
+        {"thumbnailUrl": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/1245620/ss_3c41384a24d86dddd58a8f61db77f9dc0bfda8b5.600x338.jpg?t=1790290043",
+         "fullUrl": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/1245620/ss_3c41384a24d86dddd58a8f61db77f9dc0bfda8b5.1920x1080.jpg?t=1790290043"},
+        {"thumbnailUrl": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/1245620/ss_e0316c76f8197405c1312d072b84331dd735d60b.600x338.jpg?t=1790290043",
+         "fullUrl": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/1245620/ss_e0316c76f8197405c1312d072b84331dd735d60b.1920x1080.jpg?t=1790290043"},
+        {"thumbnailUrl": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/1245620/ss_ef61b771ee6b269b1f0cb484233e07a0bfb5f81b.600x338.jpg?t=1790290043",
+         "fullUrl": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/1245620/ss_ef61b771ee6b269b1f0cb484233e07a0bfb5f81b.1920x1080.jpg?t=1790290043"}]'),
+    (730, '[
+        {"thumbnailUrl": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/730/9c8b8fd6ebb2c84a1c38541369e6c05db7f1fbe0/ss_9c8b8fd6ebb2c84a1c38541369e6c05db7f1fbe0.600x338.jpg?t=1793054556",
+         "fullUrl": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/730/9c8b8fd6ebb2c84a1c38541369e6c05db7f1fbe0/ss_9c8b8fd6ebb2c84a1c38541369e6c05db7f1fbe0.1920x1080.jpg?t=1793054556"},
+        {"thumbnailUrl": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/730/4ef95eed5fcd98c576bf13e024bc6c845b622132/ss_4ef95eed5fcd98c576bf13e024bc6c845b622132.600x338.jpg?t=1793054556",
+         "fullUrl": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/730/4ef95eed5fcd98c576bf13e024bc6c845b622132/ss_4ef95eed5fcd98c576bf13e024bc6c845b622132.1920x1080.jpg?t=1793054556"},
+        {"thumbnailUrl": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/730/ss_13bb35638c0267759276f511ee97064773b37a51.600x338.jpg?t=1793054556",
+         "fullUrl": "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/730/ss_13bb35638c0267759276f511ee97064773b37a51.1920x1080.jpg?t=1793054556"}]'),
+    (413150, '[]')) AS v(app_id, screenshots)
+WHERE g.steam_app_id = v.app_id;
+
 -- 카테고리(Steam 카테고리 번호). 상세는 싱글·멀티·협동·컨트롤러만 보여 준다. 24 와 22 는 보이지 않아야 한다
 --   ELDEN RING 은 네 가지 모두, CS2 는 멀티만
 INSERT INTO category (id, name) VALUES (1, '멀티플레이어'), (2, '싱글 플레이어'), (9, '협동'), (18, '컨트롤러 일부 지원'),

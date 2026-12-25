@@ -9,11 +9,13 @@ import io.github.githubpse.reviewanalyzer.catalog.dto.GameFeature;
 import io.github.githubpse.reviewanalyzer.catalog.dto.GameStatus;
 import io.github.githubpse.reviewanalyzer.catalog.dto.GameSummaryResponse;
 import io.github.githubpse.reviewanalyzer.catalog.dto.PriceResponse;
+import io.github.githubpse.reviewanalyzer.catalog.dto.ScreenshotResponse;
 import io.github.githubpse.reviewanalyzer.catalog.exception.GameNotFoundException;
 import io.github.githubpse.reviewanalyzer.catalog.service.GameQueryService;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
@@ -78,7 +80,9 @@ class GameControllerTest {
 	@Test
 	void 게임_상세를_반환한다() {
 		given(gameQueryService.getGame(1L)).willReturn(new GameDetailResponse(1L, 1245620L, GameStatus.READY,
-				"ELDEN RING", "설명", "https://img", "2022년 2월 25일", LocalDate.of(2022, 2, 25), false, false,
+				"ELDEN RING", "설명", "https://img",
+				List.of(new ScreenshotResponse("https://t/1", "https://f/1"), new ScreenshotResponse("https://t/2", "https://f/2")),
+				"2022년 2월 25일", LocalDate.of(2022, 2, 25), false, false,
 				true, false, List.of("액션", "RPG"), List.of("FromSoftware, Inc."), List.of(),
 				List.of(GameFeature.SINGLE_PLAYER, GameFeature.CO_OP),
 				8, "매우 긍정적", 900, 100, 1000, 94,
@@ -92,6 +96,9 @@ class GameControllerTest {
 				.satisfies(json -> {
 					json.assertThat().extractingPath("$.data.name").isEqualTo("ELDEN RING");
 					json.assertThat().extractingPath("$.data.releaseDate").isEqualTo("2022-02-25");
+					json.assertThat().extractingPath("$.data.screenshots").isEqualTo(List.of(
+							Map.of("thumbnailUrl", "https://t/1", "fullUrl", "https://f/1"),
+							Map.of("thumbnailUrl", "https://t/2", "fullUrl", "https://f/2")));
 					json.assertThat().extractingPath("$.data.storeRank").isEqualTo(62);
 					json.assertThat().extractingPath("$.data.ranked").isEqualTo(true);
 					json.assertThat().extractingPath("$.data.genres").isEqualTo(List.of("액션", "RPG"));

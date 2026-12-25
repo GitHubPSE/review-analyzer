@@ -53,7 +53,7 @@ public class CollectDataWriter {
 	}
 
 	/**
-	 * 앱 종류를 기록하고, 게임이면 정보(개발사·배급사·메타크리틱 점수, 장르·카테고리 연결 포함)를 갱신한 뒤
+	 * 앱 종류를 기록하고, 게임이면 정보(개발사·배급사·메타크리틱 점수, 장르·카테고리 연결, 스크린샷 주소 포함)를 갱신한 뒤
 	 * 유료 게임이면 오늘(collectedDate) 가격을 저장한다.
 	 * 비게임 앱은 종류만 기록하고 정보·가격은 저장하지 않는다.
 	 *
@@ -71,6 +71,7 @@ public class CollectDataWriter {
 				details.koreanTextSupported(), details.koreanVoiceSupported(),
 				details.releaseDateText(), details.releaseDate(), details.comingSoon(), details.free());
 		game.updateCredits(details.developers(), details.publishers(), details.metacriticScore());
+		game.updateScreenshots(details.screenshots());
 		gameTagRepository.replaceGenres(gameId, namesById(details.genres()));
 		gameTagRepository.replaceCategories(gameId, namesById(details.categories()));
 

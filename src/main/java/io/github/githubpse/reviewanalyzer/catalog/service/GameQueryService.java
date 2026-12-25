@@ -76,7 +76,7 @@ public class GameQueryService {
 		List<String> genres = gameTagRepository.findGenreNames(List.of(gameId)).getOrDefault(gameId, List.of());
 		List<GameFeature> features = GameFeature.of(gameTagRepository.findCategoryIds(gameId));
 		if (!game.isRanked()) {
-			// 순위 밖: 바뀌지 않는 정보만 준다(가격·순위·평가·메타크리틱은 응답에서 숨긴다)
+			// 순위 밖: 바뀌지 않는 정보만 준다(가격·순위·평가·메타크리틱·스크린샷은 응답에서 숨긴다)
 			return GameDetailResponse.of(game, genres, features, null, null, List.of());
 		}
 		if (Boolean.TRUE.equals(game.getFree())) {

@@ -36,7 +36,7 @@ class FlywayV5MigrationTest {
 
 	@Test
 	void 빈_DB에_V5까지_적용된다() {
-		Flyway flyway = flyway("v5_empty", null);
+		Flyway flyway = flyway("v5_empty", "5");
 
 		flyway.migrate();
 
@@ -56,7 +56,7 @@ class FlywayV5MigrationTest {
 				""");
 		assertThat(indexes("v5_from_v4")).contains("idx_review_game_lang_votes");
 
-		flyway("v5_from_v4", null).migrate();
+		flyway("v5_from_v4", "5").migrate();
 
 		assertV5Schema("v5_from_v4");
 		assertThat(jdbc.queryForObject("SELECT name FROM v5_from_v4.game", String.class)).isEqualTo("ELDEN RING");
@@ -66,15 +66,13 @@ class FlywayV5MigrationTest {
 	}
 
 	private Flyway flyway(String schema, String target) {
-		var config = Flyway.configure()
+		return Flyway.configure()
 				.dataSource(dataSource)
 				.schemas(schema)
 				.createSchemas(true)
-				.locations("classpath:db/migration");
-		if (target != null) {
-			config.target(MigrationVersion.fromVersion(target));
-		}
-		return config.load();
+				.locations("classpath:db/migration")
+				.target(MigrationVersion.fromVersion(target))
+				.load();
 	}
 
 	private void assertV5Schema(String schema) {

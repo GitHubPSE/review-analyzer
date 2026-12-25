@@ -71,6 +71,10 @@ public class Game extends BaseTimeEntity {
 
 	private Integer metacriticScore;
 
+	/** 스크린샷 주소, 응답 순서대로(JSONB). null 이면 아직 수집 전, 빈 목록이면 스크린샷 없음 */
+	@JdbcTypeCode(SqlTypes.JSON)
+	private List<Screenshot> screenshots;
+
 	private Integer reviewScore;
 
 	private Integer totalPositive;
@@ -132,6 +136,11 @@ public class Game extends BaseTimeEntity {
 		this.developers = developers == null ? null : List.copyOf(developers);
 		this.publishers = publishers == null ? null : List.copyOf(publishers);
 		this.metacriticScore = metacriticScore;
+	}
+
+	/** 스크린샷을 통째로 바꾼다. 없으면 빈 목록을 넘겨 "수집했지만 없음"으로 남긴다 */
+	public void updateScreenshots(List<Screenshot> screenshots) {
+		this.screenshots = List.copyOf(screenshots);
 	}
 
 	public void updateReviewSummary(Integer reviewScore, Integer totalPositive,

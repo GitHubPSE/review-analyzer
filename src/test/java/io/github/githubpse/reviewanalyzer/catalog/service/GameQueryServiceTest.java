@@ -9,8 +9,10 @@ import io.github.githubpse.reviewanalyzer.catalog.dto.GameFeature;
 import io.github.githubpse.reviewanalyzer.catalog.dto.GameStatus;
 import io.github.githubpse.reviewanalyzer.catalog.dto.GameSummaryResponse;
 import io.github.githubpse.reviewanalyzer.catalog.dto.PriceResponse;
+import io.github.githubpse.reviewanalyzer.catalog.dto.ScreenshotResponse;
 import io.github.githubpse.reviewanalyzer.catalog.entity.Game;
 import io.github.githubpse.reviewanalyzer.catalog.entity.GamePriceHistory;
+import io.github.githubpse.reviewanalyzer.catalog.entity.Screenshot;
 import io.github.githubpse.reviewanalyzer.catalog.exception.GameNotFoundException;
 import io.github.githubpse.reviewanalyzer.catalog.repository.GamePriceHistoryRepository;
 import io.github.githubpse.reviewanalyzer.catalog.repository.GameRepository;
@@ -177,6 +179,39 @@ class GameQueryServiceTest {
 	}
 
 	@Test
+	void 상세는_스크린샷을_저장된_순서대로_준다() {
+		Game game = ranked(withScreenshots(999_391L), 1);
+		flushAndClear();
+
+		assertThat(service.getGame(game.getId()).screenshots()).containsExactly(
+				new ScreenshotResponse("https://t/2", "https://f/2"), new ScreenshotResponse("https://t/1", "https://f/1"));
+	}
+
+	@Test
+	void 스크린샷을_아직_수집하지_않았거나_없으면_빈_배열이다() {
+		Game notYet = ranked(readyGame(999_392L, "Not Yet", false), 1);
+		Game none = ranked(readyGame(999_393L, "None", false), 2);
+		none.updateScreenshots(List.of());
+		flushAndClear();
+
+		assertThat(gameRepository.findById(notYet.getId()).orElseThrow().getScreenshots()).isNull();
+		assertThat(gameRepository.findById(none.getId()).orElseThrow().getScreenshots()).isEmpty();
+		assertThat(service.getGame(notYet.getId()).screenshots()).isEmpty();
+		assertThat(service.getGame(none.getId()).screenshots()).isEmpty();
+	}
+
+	@Test
+	void 순위_밖_게임은_저장된_스크린샷이_있어도_빈_배열이다() {
+		Game dropped = withScreenshots(999_394L);
+		flushAndClear();
+
+		GameDetailResponse detail = service.getGame(dropped.getId());
+
+		assertThat(detail.ranked()).isFalse();
+		assertThat(detail.screenshots()).isEmpty();
+	}
+
+	@Test
 	void 상세는_상점_순위와_순위_시각을_준다() {
 		Game game = ranked(readyGame(999_307L, "Second", false), 9);
 		flushAndClear();
@@ -331,6 +366,12 @@ class GameQueryServiceTest {
 		gameTagRepository.replaceGenres(game.getId(), Map.of(3, "RPG", 1, "액션"));
 		gameTagRepository.replaceCategories(game.getId(), Map.of(38, "온라인 협동", 2, "싱글 플레이어", 24, "공유 및 분할 화면"));
 		return game;
+	}
+
+	private Game withScreenshots(long steamAppId) {
+		Game game = readyGame(steamAppId, "Shots", false);
+		game.updateScreenshots(List.of(new Screenshot("https://t/2", "https://f/2"), new Screenshot("https://t/1", "https://f/1")));
+		return gameRepository.save(game);
 	}
 
 	private Game ranked(Game game, int rank) {

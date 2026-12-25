@@ -6,7 +6,6 @@ import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { gameName } from '@/features/games/gameText'
 import { visibleGenres } from '@/features/games/genres'
-import { GameImage } from '@/features/games/GameImage'
 import { KoreanSupportBadges } from '@/features/games/KoreanSupportBadges'
 import { MetacriticScore } from '@/features/games/MetacriticScore'
 import { PriceTag } from '@/features/games/PriceTag'
@@ -15,6 +14,7 @@ import { StoreRankBadge } from '@/features/games/StoreRankBadge'
 import { formatCount, formatLocalDate, formatRankedAt, positiveRatio } from '@/lib/format'
 import { decodeHtmlEntities } from '@/lib/text'
 import { companyText, featureNames, publisherText } from './gameFacts'
+import { GameGallery } from './GameGallery'
 
 /**
  * 머리 칸 배치. 데스크톱(md 이상)은 이미지 · 정보와 소개 · 가격(오른쪽).
@@ -23,11 +23,19 @@ import { companyText, featureNames, publisherText } from './gameFacts'
 const HEADER_GRID =
   "grid grid-cols-[120px_minmax(0,1fr)] gap-x-4 gap-y-3 [grid-template-areas:'image_info''desc_desc''price_price'] md:grid-cols-[240px_minmax(0,1fr)_auto] md:grid-rows-[auto_1fr] md:gap-x-6 md:[grid-template-areas:'image_info_price''image_desc_price'] lg:grid-cols-[300px_minmax(0,1fr)_auto]"
 
-/** 상세 머리: 이미지, 순위·이름·출시일·장르·개발사·플레이 방식·Steam 평가·메타크리틱·한국어 지원·소개, 가격과 상점 링크. 순위 안 게임용 */
+/** 상세 머리: 이미지와 스크린샷, 순위·이름·출시일·장르·개발사·플레이 방식·Steam 평가·메타크리틱·한국어 지원·소개, 가격과 상점 링크. 순위 안 게임용 */
 export function GameInfo({ game, nameRef }: { game: GameDetail; nameRef?: Ref<HTMLHeadingElement> }) {
   return (
     <section className={HEADER_GRID}>
-      <GameImage src={game.headerImageUrl} alt="" className="rounded-lg [grid-area:image] md:rounded-xl" />
+      <div className="min-w-0 [grid-area:image]">
+        {/* 고른 그림이 다른 게임으로 이어지지 않게 게임마다 새로 만든다 */}
+        <GameGallery
+          key={game.id}
+          name={gameName(game)}
+          headerImageUrl={game.headerImageUrl}
+          screenshots={game.screenshots}
+        />
+      </div>
 
       <div className="flex min-w-0 flex-col items-start gap-2 [grid-area:info]">
         {game.storeRank !== null && (

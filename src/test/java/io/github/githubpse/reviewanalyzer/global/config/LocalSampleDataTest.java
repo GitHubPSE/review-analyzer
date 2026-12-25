@@ -99,6 +99,19 @@ class LocalSampleDataTest {
 				.containsExactly(GameFeature.SINGLE_PLAYER, GameFeature.CO_OP, GameFeature.CONTROLLER);
 	}
 
+	@Test
+	void 스크린샷이_5장_3장_없음_수집_전인_게임을_모두_볼_수_있다() {
+		assertThat(jdbc.queryForList("""
+				SELECT jsonb_array_length(screenshots) FROM game WHERE name IS NOT NULL ORDER BY store_rank
+				""", Integer.class)).containsExactly(5, null, 3, 0);
+		long elden = jdbc.queryForObject("SELECT id FROM game WHERE steam_app_id = 1245620", Long.class);
+		assertThat(gameQueryService.getGame(elden).screenshots()).hasSize(5)
+				.allSatisfy(s -> {
+					assertThat(s.thumbnailUrl()).startsWith("https://shared.akamai.steamstatic.com/").contains(".600x338.");
+					assertThat(s.fullUrl()).startsWith("https://shared.akamai.steamstatic.com/").contains(".1920x1080.");
+				});
+	}
+
 	private long koreanReviews(long appId) {
 		return jdbc.queryForObject("""
 				SELECT COUNT(*) FROM review r JOIN game g ON g.id = r.game_id

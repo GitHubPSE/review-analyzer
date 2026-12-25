@@ -17,6 +17,7 @@ import { useScrolledPast } from '@/features/game-detail/useScrolledPast'
 import { useStickyTop } from '@/features/game-detail/useStickyTop'
 import { shouldScrollToReviews, toggleAspect } from '@/features/reviews/reviewFilter'
 import { ReviewSection } from '@/features/reviews/ReviewSection'
+import { scrollBehavior } from '@/lib/motion'
 import { decodeHtmlEntities } from '@/lib/text'
 import { TITLE_BAR_HEIGHT } from '@/lib/titleBar'
 import { NotFoundContent } from './NotFoundPage'
@@ -111,11 +112,6 @@ function GameDetailBody({ gameId, steamAppId }: { gameId: number; steamAppId: nu
       />
     </div>
   )
-}
-
-/** "동작 줄이기"를 켠 사람은 바로 이동한다 */
-function scrollBehavior(): ScrollBehavior {
-  return window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth'
 }
 
 /** 본문: lg 이상은 왼쪽 항목별 분석(430px) · 오른쪽 유저 리뷰, lg 미만은 분석 → 리뷰 순으로 쌓는다 */

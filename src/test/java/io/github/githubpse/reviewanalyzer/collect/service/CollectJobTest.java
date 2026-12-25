@@ -275,6 +275,37 @@ class CollectJobTest {
 	}
 
 	@Test
+	void 스크린샷은_수집할_때마다_통째로_바뀌고_응답에서_없어지면_빈_배열로_저장한다() {
+		assertThat(storedScreenshots()).isNull();   // 수집 전
+		givenEldenRing();
+		collectJob.run();
+		assertThat(gameRepository.findBySteamAppId(1245620L).orElseThrow().getScreenshots())
+				.extracting(s -> s.fullUrl().replaceAll(".*/ss_|\\..*", ""))
+				.containsExactly("aaa1", "bbb2", "ccc3");
+
+		CLOCK.set(NOW.plus(Duration.ofDays(1)));
+		given(steamClient.fetchAppDetails(1245620L)).willReturn(read("appdetails_1245620.json")
+				.replace("ss_aaa1", "ss_ddd4").replaceAll("(?m)^.*ss_(bbb2|ccc3).*\n", "").replace("t=1700000000\"},\n", "t=1700000000\"}\n"));
+		collectJob.run();
+		assertThat(gameRepository.findBySteamAppId(1245620L).orElseThrow().getScreenshots())
+				.singleElement()
+				.satisfies(s -> {
+					assertThat(s.thumbnailUrl()).endsWith("/ss_ddd4.600x338.jpg?t=1700000000");
+					assertThat(s.fullUrl()).endsWith("/ss_ddd4.1920x1080.jpg?t=1700000000");
+				});
+
+		CLOCK.set(NOW.plus(Duration.ofDays(2)));
+		given(steamClient.fetchAppDetails(1245620L)).willReturn(read("appdetails_1245620.json")
+				.replaceAll("(?s)\"screenshots\": \\[.*?\\],", ""));
+		collectJob.run();
+		assertThat(storedScreenshots()).isEqualTo("[]");
+	}
+
+	private String storedScreenshots() {
+		return jdbcTemplate.queryForObject("SELECT screenshots::text FROM game WHERE steam_app_id = 1245620", String.class);
+	}
+
+	@Test
 	void 비게임으로_판정된_앱은_다음_실행부터_Steam을_호출하지_않는다() {
 		givenEldenRing();
 		given(steamClient.fetchAppDetails(730L)).willReturn(read("appdetails_730_application.json"));
