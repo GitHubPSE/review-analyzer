@@ -3,13 +3,16 @@ import type { GameDetail } from '@/api/types'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
+import { visibleGenres } from '@/features/games/genres'
 import { GameImage } from '@/features/games/GameImage'
 import { KoreanSupportBadges } from '@/features/games/KoreanSupportBadges'
+import { MetacriticScore } from '@/features/games/MetacriticScore'
 import { PriceTag } from '@/features/games/PriceTag'
 import { ReviewScoreBadge } from '@/features/games/ReviewScoreBadge'
 import { StoreRankBadge } from '@/features/games/StoreRankBadge'
 import { formatCount, formatLocalDate, formatRankedAt, positiveRatio } from '@/lib/format'
 import { decodeHtmlEntities } from '@/lib/text'
+import { companyText, featureNames, publisherText } from './gameFacts'
 
 /**
  * 머리 칸 배치. 데스크톱(md 이상)은 이미지 · 정보와 소개 · 가격(오른쪽).
@@ -18,7 +21,7 @@ import { decodeHtmlEntities } from '@/lib/text'
 const HEADER_GRID =
   "grid grid-cols-[120px_minmax(0,1fr)] gap-x-4 gap-y-3 [grid-template-areas:'image_info''desc_desc''price_price'] md:grid-cols-[240px_minmax(0,1fr)_auto] md:grid-rows-[auto_1fr] md:gap-x-6 md:[grid-template-areas:'image_info_price''image_desc_price'] lg:grid-cols-[300px_minmax(0,1fr)_auto]"
 
-/** 상세 머리: 이미지, 순위·이름·출시일·Steam 평가·한국어 지원·소개, 가격과 상점 링크. 순위 안 게임용 */
+/** 상세 머리: 이미지, 순위·이름·출시일·장르·개발사·플레이 방식·Steam 평가·메타크리틱·한국어 지원·소개, 가격과 상점 링크. 순위 안 게임용 */
 export function GameInfo({ game }: { game: GameDetail }) {
   return (
     <section className={HEADER_GRID}>
@@ -42,6 +45,7 @@ export function GameInfo({ game }: { game: GameDetail }) {
           <span className="text-muted-foreground">출시일 </span>
           {game.releaseDateText ?? '-'}
         </p>
+        <GameFacts game={game} />
         <SteamRating game={game} />
         <KoreanSupportBadges text={game.koreanTextSupported} voice={game.koreanVoiceSupported} />
       </div>
@@ -72,13 +76,35 @@ export function GameInfo({ game }: { game: GameDetail }) {
   )
 }
 
-/** Steam 사용자 평가 한 줄: 등급 배지 · 긍정 %, 그 옆에 작은 글자로 기준과 추천·비추천 수(좁으면 덩어리 사이에서만 줄바꿈) */
+/** 장르·개발사·배급사·플레이 방식을 작은 글씨로. 값이 없는 것은 빼고, 모두 없으면 그리지 않는다 */
+function GameFacts({ game }: { game: GameDetail }) {
+  const facts = [
+    { term: '장르', text: visibleGenres(game.genres).join(' · ') },
+    { term: '개발사', text: companyText(game.developers) },
+    { term: '배급사', text: publisherText(game.developers, game.publishers) },
+    { term: '플레이', text: featureNames(game.features).join(' · ') },
+  ].filter((fact) => fact.text)
+  if (facts.length === 0) return null
+  return (
+    <dl className="flex max-w-full flex-wrap gap-x-3 gap-y-1 text-xs">
+      {facts.map((fact) => (
+        <div key={fact.term} className="flex min-w-0 gap-1">
+          <dt className="shrink-0 text-muted-foreground">{fact.term}</dt>
+          <dd className="min-w-0 wrap-break-word">{fact.text}</dd>
+        </div>
+      ))}
+    </dl>
+  )
+}
+
+/** Steam 사용자 평가 한 줄: 등급 배지 · 메타크리틱(있을 때) · 긍정 %, 그 옆에 작은 글자로 기준과 추천·비추천 수(좁으면 덩어리 사이에서만 줄바꿈) */
 function SteamRating({ game }: { game: GameDetail }) {
   const ratio = positiveRatio(game.totalPositive, game.totalNegative)
   return (
     <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
       <span className="sr-only">Steam 사용자 평가 </span>
       <ReviewScoreBadge score={game.reviewScore} label={game.reviewScoreLabel} />
+      <MetacriticScore score={game.metacriticScore ?? null} />
       {ratio !== null && (
         <>
           <span>

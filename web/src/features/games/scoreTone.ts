@@ -1,6 +1,6 @@
 import type { ScoreTone } from '@/lib/format'
 
-/** 평가 배지 색. Steam 평가와 항목 분석 라벨이 같은 색 구분을 쓴다 */
+/** Steam 사용자 평가 배지 색. 항목 분석 등급은 다른 색(features/aspects/aspectTone.ts)을 쓴다 */
 export const SCORE_TONE_CLASS: Record<ScoreTone, string> = {
   positive: 'bg-sky-100 text-sky-800',
   mixed: 'bg-amber-100 text-amber-800',

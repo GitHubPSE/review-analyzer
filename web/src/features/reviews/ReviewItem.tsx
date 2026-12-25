@@ -1,6 +1,9 @@
 import { ThumbsDown, ThumbsUp } from 'lucide-react'
 import { useMemo, useRef, useState } from 'react'
 import type { Review } from '@/api/types'
+import { Badge } from '@/components/ui/badge'
+import { reviewAspectMarks } from '@/features/aspects/aspects'
+import { NEGATIVE_CHIP_CLASS, POSITIVE_CHIP_CLASS } from '@/features/aspects/aspectTone'
 import { cn } from '@/lib/utils'
 import { formatCount, formatInstantDate, formatPlaytime } from '@/lib/format'
 import { stripBBCode } from './bbcode'
@@ -8,6 +11,7 @@ import { truncateText } from './truncate'
 
 /**
  * 리뷰 1건. 긴 리뷰는 앞 300자만 보여 주고 "더보기"로 원문 전체를 펼친다.
+ * 본문 아래에 이 리뷰가 말한 분석 항목을 ▲ 긍정, ▼ 부정 칩으로 붙인다(없으면 그리지 않는다).
  * 작성자 정보는 저장하지 않으므로 출처를 "Steam 사용자"로 표시한다.
  */
 export function ReviewItem({ review }: { review: Review }) {
@@ -15,6 +19,7 @@ export function ReviewItem({ review }: { review: Review }) {
   const articleRef = useRef<HTMLElement>(null)
   const text = useMemo(() => stripBBCode(review.content), [review.content])
   const preview = useMemo(() => truncateText(text), [text])
+  const marks = reviewAspectMarks(review.aspects)
   const playtime = formatPlaytime(review.playtimeHours)
 
   function toggle() {
@@ -63,6 +68,19 @@ export function ReviewItem({ review }: { review: Review }) {
           <span className="text-muted-foreground">(내용 없음)</span>
         )}
       </p>
+      {marks.length > 0 && (
+        <ul className="flex flex-wrap gap-1" aria-label="이 리뷰가 말한 항목">
+          {marks.map((mark) => (
+            <li key={mark.key}>
+              <Badge variant="secondary" className={mark.positive ? POSITIVE_CHIP_CLASS : NEGATIVE_CHIP_CLASS}>
+                <span aria-hidden>{mark.positive ? '▲' : '▼'}</span>
+                {mark.label}
+                <span className="sr-only"> {mark.positive ? '긍정' : '부정'}</span>
+              </Badge>
+            </li>
+          ))}
+        </ul>
+      )}
     </article>
   )
 }

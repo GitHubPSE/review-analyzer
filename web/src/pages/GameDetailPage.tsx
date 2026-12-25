@@ -1,15 +1,19 @@
 import { useQuery } from '@tanstack/react-query'
-import type { ReactNode } from 'react'
+import { useRef, useState, type ReactNode } from 'react'
 import { ArrowLeft } from 'lucide-react'
 import { Link, useParams } from 'react-router'
 import { ApiError } from '@/api/client'
 import { gameQuery } from '@/api/queries'
+import type { RatingAspectKey, ReviewAspectFilter } from '@/api/types'
 import { ErrorMessage } from '@/components/layout/StatusMessages'
 import { Skeleton } from '@/components/ui/skeleton'
 import { AspectAnalysisSection } from '@/features/game-detail/AspectAnalysisSection'
+import { aspectRowId } from '@/features/game-detail/aspectRowId'
 import { GameInfo, GameInfoSkeleton } from '@/features/game-detail/GameInfo'
+import { HighlightBand } from '@/features/game-detail/HighlightBand'
 import { UnrankedGame } from '@/features/game-detail/UnrankedGame'
 import { useStickyTop } from '@/features/game-detail/useStickyTop'
+import { shouldScrollToReviews, toggleAspect } from '@/features/reviews/reviewFilter'
 import { ReviewSection } from '@/features/reviews/ReviewSection'
 import { decodeHtmlEntities } from '@/lib/text'
 import { NotFoundContent } from './NotFoundPage'
@@ -57,14 +61,55 @@ function GameDetail({ gameId }: { gameId: number }) {
     <>
       {title}
       <GameInfo game={game} />
-      <div className={BODY_GRID}>
-        <StickyColumn>
-          <AspectAnalysisSection gameId={game.id} />
-        </StickyColumn>
-        <ReviewSection key={game.id} gameId={game.id} steamAppId={game.steamAppId} />
-      </div>
+      <HighlightBand gameId={game.id} />
+      <GameDetailBody key={game.id} gameId={game.id} steamAppId={game.steamAppId} />
     </>
   )
+}
+
+/**
+ * 항목별 분석과 유저 리뷰. 고른 항목을 두 쪽이 함께 쓴다. 잠깐 보는 선택이라 정렬처럼 주소에 남기지 않고,
+ * 게임이 바뀌면 부모가 key 로 새로 만든다.
+ */
+function GameDetailBody({ gameId, steamAppId }: { gameId: number; steamAppId: number }) {
+  const [filter, setFilter] = useState<ReviewAspectFilter | null>(null)
+  const reviewTitleRef = useRef<HTMLHeadingElement>(null)
+
+  function selectAspect(aspect: RatingAspectKey) {
+    const next = toggleAspect(filter, aspect)
+    setFilter(next)
+    const title = reviewTitleRef.current
+    if (title && shouldScrollToReviews(title.getBoundingClientRect(), window.innerHeight, next !== null)) {
+      title.scrollIntoView({ block: 'start', behavior: scrollBehavior() })
+    }
+  }
+
+  function backToAspect() {
+    const row = filter && document.getElementById(aspectRowId(filter.aspect))
+    row?.focus({ preventScroll: true })
+    row?.scrollIntoView({ block: 'center', behavior: scrollBehavior() })
+  }
+
+  return (
+    <div className={BODY_GRID}>
+      <StickyColumn>
+        <AspectAnalysisSection gameId={gameId} selected={filter?.aspect ?? null} onSelect={selectAspect} />
+      </StickyColumn>
+      <ReviewSection
+        gameId={gameId}
+        steamAppId={steamAppId}
+        filter={filter}
+        onFilterChange={setFilter}
+        titleRef={reviewTitleRef}
+        onBackToAspect={backToAspect}
+      />
+    </div>
+  )
+}
+
+/** "동작 줄이기"를 켠 사람은 바로 이동한다 */
+function scrollBehavior(): ScrollBehavior {
+  return window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth'
 }
 
 /** 본문: lg 이상은 왼쪽 항목별 분석(430px) · 오른쪽 유저 리뷰, lg 미만은 분석 → 리뷰 순으로 쌓는다 */
