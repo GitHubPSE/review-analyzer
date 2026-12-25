@@ -48,14 +48,14 @@ class AnalysisJobStopTest {
 				review(5, "e"), review(6, "f"));
 		given(repository.findPending(anyString(), any(), anyInt())).willReturn(pending);
 		given(repository.countPending(anyString())).willReturn(100L);
-		given(analyzer.analyze(anyList(), any())).willAnswer(invocation -> failed(invocation.<List<?>>getArgument(0).size()));
+		given(analyzer.analyze(any(), anyList(), any())).willAnswer(invocation -> failed(invocation.<List<?>>getArgument(1).size()));
 
 		AnalysisJob.Result result = job(new AnalysisProperties.FailureStop(4, 20), freeLock())
-				.run("테스트", DEADLINE, Integer.MAX_VALUE);
+				.run("테스트", DEADLINE, Integer.MAX_VALUE).current();
 
 		assertThat(result).usingRecursiveComparison().ignoringFields("elapsed")
 				.isEqualTo(new AnalysisJob.Result(0, 4, 100, AnalysisJob.StopReason.FAILURE_RATE, Duration.ZERO));
-		then(analyzer).should(times(2)).analyze(anyList(), any());
+		then(analyzer).should(times(2)).analyze(any(), anyList(), any());
 	}
 
 	@Test
@@ -64,28 +64,41 @@ class AnalysisJobStopTest {
 		given(repository.findPending(anyString(), any(), anyInt())).willReturn(List.of(review(1, "a"), review(2, "b")));
 		given(repository.countPending(anyString())).willReturn(100L);
 		AtomicInteger batches = new AtomicInteger();
-		given(analyzer.analyze(anyList(), any())).willAnswer(invocation ->
+		given(analyzer.analyze(any(), anyList(), any())).willAnswer(invocation ->
 				batches.incrementAndGet() <= 3 ? succeeded(2) : failed(2));
 
 		AnalysisJob.Result result = job(new AnalysisProperties.FailureStop(4, 40), freeLock())
-				.run("테스트", DEADLINE, Integer.MAX_VALUE);
+				.run("테스트", DEADLINE, Integer.MAX_VALUE).current();
 
 		assertThat(result).usingRecursiveComparison().ignoringFields("elapsed")
 				.isEqualTo(new AnalysisJob.Result(6, 2, 100, AnalysisJob.StopReason.FAILURE_RATE, Duration.ZERO));
-		then(analyzer).should(times(4)).analyze(anyList(), any());
+		then(analyzer).should(times(4)).analyze(any(), anyList(), any());
+	}
+
+	@Test
+	void 수동_분석도_마감과_건수_상한은_없지만_실패율이_기준을_넘으면_멈춘다() {
+		given(repository.findPending(anyString(), any(), anyInt())).willReturn(List.of(review(1, "a"), review(2, "b")));
+		given(repository.countPending(anyString())).willReturn(100L);
+		given(analyzer.analyze(any(), anyList(), any())).willAnswer(invocation -> failed(invocation.<List<?>>getArgument(1).size()));
+
+		AnalysisJob.Result result = job(new AnalysisProperties.FailureStop(4, 20), freeLock())
+				.runManual("수동 실행", AnalysisJob.NO_DEADLINE, Integer.MAX_VALUE);
+
+		assertThat(result.stopReason()).isEqualTo(AnalysisJob.StopReason.FAILURE_RATE);
+		assertThat(result.failed()).isEqualTo(4);
 	}
 
 	@Test
 	void 실패율로_멈추면_예전_버전_자동_삭제를_하지_않는다() {
 		given(repository.findPending(anyString(), any(), anyInt())).willReturn(List.of(review(1, "a"), review(2, "b")));
-		given(analyzer.analyze(anyList(), any())).willAnswer(invocation -> failed(invocation.<List<?>>getArgument(0).size()));
+		given(analyzer.analyze(any(), anyList(), any())).willAnswer(invocation -> failed(invocation.<List<?>>getArgument(1).size()));
 		AnalysisProperties properties = AnalysisFixtures.properties(true, 2, 10000, 3000, MAX_RUN,
 				new AnalysisProperties.FailureStop(2, 20), new AnalysisProperties.OldVersions(true, false, 5));
 		OldVersionCleaner cleaner = mock(OldVersionCleaner.class);
-		AnalysisJob job = new AnalysisJob(repository, analyzer, new AspectPrompt(properties), cleaner, properties,
-				freeLock(), Clock.systemUTC());
+		AnalysisJob job = new AnalysisJob(repository, analyzer, new AspectPrompt(properties),
+				AnalysisFixtures.versions(properties), cleaner, properties, freeLock(), Clock.systemUTC());
 
-		assertThat(job.run("수집 뒤", DEADLINE, Integer.MAX_VALUE).stopReason())
+		assertThat(job.run("수집 뒤", DEADLINE, Integer.MAX_VALUE).current().stopReason())
 				.isEqualTo(AnalysisJob.StopReason.FAILURE_RATE);
 		then(cleaner).should(never()).deleteIfComplete(anyString());
 	}
@@ -97,7 +110,7 @@ class AnalysisJobStopTest {
 
 		AnalysisJob job = job(null, busy);
 
-		assertThat(job.run("수집 뒤", DEADLINE, Integer.MAX_VALUE).stopReason()).isEqualTo(AnalysisJob.StopReason.SKIPPED);
+		assertThat(job.run("수집 뒤", DEADLINE, Integer.MAX_VALUE).current().stopReason()).isEqualTo(AnalysisJob.StopReason.SKIPPED);
 		assertThat(job.deleteOldVersions("수동")).isEmpty();
 		then(repository).shouldHaveNoInteractions();
 	}
@@ -112,7 +125,7 @@ class AnalysisJobStopTest {
 		job(null, lock).run("수집 뒤", DEADLINE, Integer.MAX_VALUE);
 
 		then(held).should().close();
-		then(analyzer).should(never()).analyze(anyList(), any());
+		then(analyzer).should(never()).analyze(any(), anyList(), any());
 	}
 
 	@Test
@@ -124,18 +137,18 @@ class AnalysisJobStopTest {
 
 	private AnalysisJob job(AnalysisProperties.FailureStop failureStop, AnalysisLock lock) {
 		AnalysisProperties properties = AnalysisFixtures.properties(true, 2, 10000, 3000, MAX_RUN, failureStop, null);
-		return new AnalysisJob(repository, analyzer, new AspectPrompt(properties), mock(OldVersionCleaner.class),
-				properties, lock, Clock.systemUTC());
+		return new AnalysisJob(repository, analyzer, new AspectPrompt(properties), AnalysisFixtures.versions(properties),
+				mock(OldVersionCleaner.class), properties, lock, Clock.systemUTC());
 	}
 
-	private static ReviewBatchAnalyzer.Outcome succeeded(int count) {
+	static ReviewBatchAnalyzer.Outcome succeeded(int count) {
 		ReviewBatchAnalyzer.Outcome outcome = new ReviewBatchAnalyzer.Outcome();
 		outcome.succeeded = count;
 		outcome.requests = 1;
 		return outcome;
 	}
 
-	private static ReviewBatchAnalyzer.Outcome failed(int count) {
+	static ReviewBatchAnalyzer.Outcome failed(int count) {
 		ReviewBatchAnalyzer.Outcome outcome = new ReviewBatchAnalyzer.Outcome();
 		outcome.failed = count;
 		outcome.requests = count;

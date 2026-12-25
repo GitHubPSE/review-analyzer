@@ -6,6 +6,7 @@ import io.github.githubpse.reviewanalyzer.RepositoryTest;
 import io.github.githubpse.reviewanalyzer.analysis.AnalysisFixtures;
 import io.github.githubpse.reviewanalyzer.analysis.config.AnalysisProperties;
 import io.github.githubpse.reviewanalyzer.analysis.entity.ReviewAnalysis;
+import io.github.githubpse.reviewanalyzer.analysis.prompt.AnalysisVersions;
 import io.github.githubpse.reviewanalyzer.analysis.repository.ReviewAnalysisRepository;
 import io.github.githubpse.reviewanalyzer.catalog.entity.Game;
 import io.github.githubpse.reviewanalyzer.catalog.repository.GamePriceHistoryRepository;
@@ -37,6 +38,11 @@ class OldVersionCleanerTest {
 		@Bean
 		AnalysisProperties analysisProperties() {
 			return AnalysisFixtures.properties(20, 10000, 3000);
+		}
+
+		@Bean
+		AnalysisVersions analysisVersions(AnalysisProperties properties) {
+			return AnalysisFixtures.versions(properties);
 		}
 	}
 
@@ -142,6 +148,42 @@ class OldVersionCleanerTest {
 		OldVersionCleaner.Result result = cleaner.deleteIfComplete("테스트");
 
 		assertThat(result.skipReason()).contains("성공 0건");
+	}
+
+	@Test
+	void 다음_버전이_설정돼_있으면_조건이_맞아도_지우지_않는다() {
+		reviews.forEach(review -> analysisRepository.save(
+				ReviewAnalysis.success(review, "m", "aspect-v4", Map.of(), AT)));
+		reviews.subList(0, 5).forEach(review -> analysisRepository.save(
+				ReviewAnalysis.success(review, "m", "aspect-test", Map.of(), AT)));
+		em.flush();
+		AnalysisProperties withNextProperties = AnalysisFixtures.properties("aspect-v4", "aspect-test", null);
+		OldVersionCleaner withNext = new OldVersionCleaner(analysisRepository,
+				AnalysisFixtures.versions(withNextProperties), withNextProperties);
+
+		OldVersionCleaner.Result result = withNext.deleteIfComplete("수동");
+
+		assertThat(result).isEqualTo(new OldVersionCleaner.Result(0, "다음 버전 aspect-test 분석 중"));
+		assertThat(count("SELECT COUNT(*) FROM review_analysis WHERE prompt_version = 'aspect-test'")).isEqualTo(5);
+		assertThat(count("SELECT COUNT(*) FROM review_analysis WHERE prompt_version = 'aspect-v3'")).isEqualTo(20);
+	}
+
+	@Test
+	void 다음_버전으로_전환한_뒤에는_그_버전을_남기고_예전_버전만_지운다() {
+		reviews.forEach(review -> analysisRepository.save(
+				ReviewAnalysis.success(review, "m", "aspect-v4", Map.of(), AT)));
+		reviews.forEach(review -> analysisRepository.save(
+				ReviewAnalysis.success(review, "m", "aspect-test", Map.of(), AT)));
+		em.flush();
+		AnalysisProperties switchedProperties = AnalysisFixtures.properties("aspect-test", null, null);
+		OldVersionCleaner switched = new OldVersionCleaner(analysisRepository,
+				AnalysisFixtures.versions(switchedProperties), switchedProperties);
+
+		OldVersionCleaner.Result result = switched.deleteIfComplete("수동");
+
+		assertThat(result).isEqualTo(new OldVersionCleaner.Result(40, null));
+		assertThat(count("SELECT COUNT(*) FROM review_analysis WHERE prompt_version = 'aspect-test'")).isEqualTo(20);
+		assertThat(count("SELECT COUNT(*) FROM review_analysis WHERE prompt_version <> 'aspect-test'")).isZero();
 	}
 
 	@Test

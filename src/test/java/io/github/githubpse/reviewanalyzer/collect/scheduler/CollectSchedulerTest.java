@@ -13,7 +13,9 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 
+import io.github.githubpse.reviewanalyzer.analysis.config.ManualAnalysisMode;
 import io.github.githubpse.reviewanalyzer.analysis.service.AnalysisJob;
+import io.github.githubpse.reviewanalyzer.analysis.service.VersionCompletion;
 import io.github.githubpse.reviewanalyzer.analysis.service.AnalysisRunner;
 import io.github.githubpse.reviewanalyzer.collect.config.SteamProperties;
 import io.github.githubpse.reviewanalyzer.collect.service.CollectJob;
@@ -32,7 +34,9 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
+import org.springframework.boot.DefaultApplicationArguments;
 import org.springframework.dao.DataAccessResourceFailureException;
+import org.springframework.mock.env.MockEnvironment;
 
 /**
  * 수동 수집(run-on-startup)과 수집 잠금으로 겹침을 막는지(잠금 자체는 AdvisoryLock 테스트가 실제 DB 로 확인),
@@ -45,6 +49,8 @@ class CollectSchedulerTest {
 	AnalysisRunner analysisRunner = mock(AnalysisRunner.class);
 	CollectLock lock = mock(CollectLock.class);
 	OpsNotifier notifier = mock(OpsNotifier.class);
+	/** 상시 앱: 실행 인수 없음 */
+	ManualAnalysisMode manualMode = new ManualAnalysisMode(new DefaultApplicationArguments(), new MockEnvironment());
 	/** 2026-12-19 01:00 KST */
 	Clock clock = Clock.fixed(Instant.parse("2026-12-18T16:00:00Z"), ZoneOffset.UTC);
 
@@ -61,6 +67,16 @@ class CollectSchedulerTest {
 		scheduler(false).collectOnStartup();
 
 		verifyNoInteractions(collectJob, retention, analysisRunner);
+	}
+
+	@Test
+	void 수동_분석_앱에서는_정기_수집과_기동_직후_수집이_돌지_않는다() {
+		manualMode = new ManualAnalysisMode(new DefaultApplicationArguments("--analysis-manual"), new MockEnvironment());
+
+		scheduler(true).collect();
+		scheduler(true).collectOnStartup();
+
+		verifyNoInteractions(collectJob, retention, analysisRunner, notifier, lock);
 	}
 
 	@Test
@@ -192,6 +208,21 @@ class CollectSchedulerTest {
 	}
 
 	@Test
+	void 다음_버전이_실패율로_멈추면_버전을_붙여_즉시_알린다() {
+		AnalysisJob.NextRun next = new AnalysisJob.NextRun("aspect-test",
+				new AnalysisJob.Result(3, 7, 100, AnalysisJob.StopReason.FAILURE_RATE, Duration.ofMinutes(5)), null,
+				new VersionCompletion(100, 3, 7), false);
+		given(analysisRunner.runAfterCollect()).willReturn(Optional.of(new AnalysisJob.Run(
+				new AnalysisJob.Result(10, 0, 0, AnalysisJob.StopReason.DONE, Duration.ofMinutes(30)), Optional.of(next))));
+
+		scheduler(false).collect();
+
+		assertThat(failures()).containsExactly(
+				"❌ 다음 버전 분석 중단 12-19 01:00 · aspect-test 최근 실패율이 기준을 넘어 멈춤 (성공 3 · 실패 7)");
+		assertThat(summary()).startsWith("❌").contains("다음 버전 aspect-test: 실패율");
+	}
+
+	@Test
 	void 분석_중_예외면_즉시_알리고_요약에도_남긴다() {
 		given(analysisRunner.runAfterCollect()).willThrow(new NullPointerException());
 
@@ -251,8 +282,8 @@ class CollectSchedulerTest {
 				new ReviewQualityStats());
 	}
 
-	private static AnalysisJob.Result analysisResult(AnalysisJob.StopReason stop) {
-		return new AnalysisJob.Result(10, 2, 5, stop, Duration.ofMinutes(30));
+	private static AnalysisJob.Run analysisResult(AnalysisJob.StopReason stop) {
+		return new AnalysisJob.Run(new AnalysisJob.Result(10, 2, 5, stop, Duration.ofMinutes(30)), Optional.empty());
 	}
 
 	private CollectScheduler scheduler(boolean runOnStartup) {
@@ -261,6 +292,6 @@ class CollectSchedulerTest {
 		given(properties.collect()).willReturn(collect);
 		given(collect.runOnStartup()).willReturn(runOnStartup);
 		given(collect.topGames()).willReturn(10);
-		return new CollectScheduler(collectJob, retention, analysisRunner, properties, lock, notifier, clock);
+		return new CollectScheduler(collectJob, retention, analysisRunner, properties, lock, notifier, manualMode, clock);
 	}
 }

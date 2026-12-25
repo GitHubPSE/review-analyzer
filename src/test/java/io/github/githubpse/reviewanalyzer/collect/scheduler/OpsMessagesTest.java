@@ -3,6 +3,7 @@ package io.github.githubpse.reviewanalyzer.collect.scheduler;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import io.github.githubpse.reviewanalyzer.analysis.service.AnalysisJob;
+import io.github.githubpse.reviewanalyzer.analysis.service.VersionCompletion;
 import io.github.githubpse.reviewanalyzer.analysis.service.AnalysisJob.StopReason;
 import io.github.githubpse.reviewanalyzer.collect.service.CollectJob;
 import io.github.githubpse.reviewanalyzer.collect.service.ReviewQualityStats;
@@ -47,7 +48,8 @@ class OpsMessagesTest {
 	@Test
 	void 분석이_다른_실행_때문에_건너뛰면_주의_표시를_한다() {
 		String message = OpsMessages.dailySummary(report(false, collect(100, 12, 0, 0, false, true), 0,
-				Optional.of(new AnalysisJob.Result(0, 0, -1, StopReason.SKIPPED, Duration.ZERO))));
+				Optional.of(new AnalysisJob.Run(new AnalysisJob.Result(0, 0, -1, StopReason.SKIPPED, Duration.ZERO),
+						Optional.empty()))));
 
 		assertThat(message).startsWith("⚠️").endsWith("분석: 건너뜀(다른 분석 실행 중)");
 	}
@@ -105,6 +107,46 @@ class OpsMessagesTest {
 	}
 
 	@Test
+	void 다음_버전이_다_끝나면_다음_버전_줄에_전환_가능을_적는다() {
+		AnalysisJob.NextRun next = new AnalysisJob.NextRun("aspect-test",
+				new AnalysisJob.Result(1_200, 3, 0, StopReason.DONE, Duration.ofMinutes(50)), null,
+				new VersionCompletion(0, 5_000, 15), true);
+
+		String message = OpsMessages.dailySummary(report(false, collect(100, 12, 0, 0, false, true), 0, withNext(next)));
+
+		assertThat(message).startsWith("✅").endsWith("\n분석: 다 끝남 · 성공 3,210 · 실패 12(0.4%) · 남음 0 · 소요 2h 05m"
+				+ "\n다음 버전 aspect-test: 다 끝남 · 성공 1,200 · 실패 3(0.2%) · 남음 0 · 전환 가능(전체 실패율 0.3%)");
+	}
+
+	@Test
+	void 다음_버전이_돌지_않았거나_남았으면_전환_아직이다() {
+		AnalysisJob.NextRun notRun = new AnalysisJob.NextRun("aspect-test", null, "지금 버전 건수",
+				new VersionCompletion(4_800, 200, 0), false);
+		AnalysisJob.NextRun limited = new AnalysisJob.NextRun("aspect-test",
+				new AnalysisJob.Result(2_000, 0, 2_800, StopReason.LIMIT, Duration.ofHours(2)), null,
+				new VersionCompletion(2_800, 2_200, 0), false);
+
+		assertThat(OpsMessages.dailySummary(report(false, collect(100, 12, 0, 0, false, true), 0, withNext(notRun))))
+				.endsWith("\n다음 버전 aspect-test: 안 돎(지금 버전 건수) · 남음 4,800 · 전환 아직");
+		assertThat(OpsMessages.dailySummary(report(false, collect(100, 12, 0, 0, false, true), 0, withNext(limited))))
+				.endsWith("\n다음 버전 aspect-test: 건수 · 성공 2,000 · 실패 0(0%) · 남음 2,800 · 전환 아직");
+	}
+
+	@Test
+	void 다음_버전이_실패율이나_오류로_멈추면_실패_표시를_한다() {
+		AnalysisJob.NextRun failed = new AnalysisJob.NextRun("aspect-test",
+				new AnalysisJob.Result(100, 60, 4_000, StopReason.FAILURE_RATE, Duration.ofMinutes(10)), null,
+				new VersionCompletion(4_000, 100, 60), false);
+
+		assertThat(OpsMessages.status(report(false, collect(100, 12, 0, 0, false, true), 0, withNext(failed))))
+				.isEqualTo("❌");
+		assertThat(OpsMessages.nextAnalysisFailureRate(AT, "aspect-test", failed.result()))
+				.isEqualTo("❌ 다음 버전 분석 중단 12-19 01:00 · aspect-test 최근 실패율이 기준을 넘어 멈춤 (성공 100 · 실패 60)");
+		assertThat(OpsMessages.nextAnalysisOllamaError(AT, "aspect-test"))
+				.isEqualTo("❌ 다음 버전 분석 중단 12-19 01:00 · aspect-test Ollama 요청이 실패해 멈춤");
+	}
+
+	@Test
 	void 즉시_알림은_실패_표시_단계_한국_시각_이유_한_줄이다() {
 		assertThat(OpsMessages.blocked(AT)).isEqualTo("❌ 수집 중단 12-19 01:00 · 차단 응답이 계속돼 오늘 수집을 멈춤 (기존 데이터로 운영)");
 		assertThat(OpsMessages.collectError(AT, new IllegalStateException("http://내부주소")))
@@ -119,7 +161,7 @@ class OpsMessagesTest {
 	}
 
 	private static DailyReport report(boolean manual, CollectJob.Result collect, int deleted,
-			Optional<AnalysisJob.Result> analysis) {
+			Optional<AnalysisJob.Run> analysis) {
 		return new DailyReport(manual, AT, DailyReport.Step.ok(collect), DailyReport.Step.ok(deleted),
 				DailyReport.Step.ok(analysis));
 	}
@@ -134,8 +176,14 @@ class OpsMessagesTest {
 		return new CollectJob.Result(100, 3, 0, false, 0, 12, 0, Duration.ofMinutes(41), true, quality);
 	}
 
-	private static Optional<AnalysisJob.Result> analysis(StopReason stop, int succeeded, int failed, long remaining,
+	private static Optional<AnalysisJob.Run> analysis(StopReason stop, int succeeded, int failed, long remaining,
 			Duration elapsed) {
-		return Optional.of(new AnalysisJob.Result(succeeded, failed, remaining, stop, elapsed));
+		return Optional.of(new AnalysisJob.Run(new AnalysisJob.Result(succeeded, failed, remaining, stop, elapsed),
+				Optional.empty()));
+	}
+
+	private static Optional<AnalysisJob.Run> withNext(AnalysisJob.NextRun next) {
+		return Optional.of(new AnalysisJob.Run(new AnalysisJob.Result(3_210, 12, 0, StopReason.DONE,
+				Duration.ofMinutes(125)), Optional.of(next)));
 	}
 }

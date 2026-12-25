@@ -11,4 +11,7 @@ public interface OpsNotifier {
 
 	/** 즉시 알릴 실패 한 줄 */
 	void failure(String message);
+
+	/** 수동 분석이 끝나거나 멈춘 결과 한 줄 */
+	void manualAnalysis(String message);
 }

@@ -15,10 +15,13 @@ steam:
     top-games: ${STEAM_COLLECT_TOP_GAMES:100}
 
 analysis:
-  # 시험 실행으로 결과를 확인한 뒤 .env.prod 의 ANALYSIS_ENABLED=true 로 켠다
+  # 수동 분석(건수를 적은 시험 실행)으로 결과를 확인한 뒤 .env.prod 의 ANALYSIS_ENABLED=true 로 켠다
   enabled: ${ANALYSIS_ENABLED:false}
   # 앱 컨테이너에서 호스트의 Ollama(127.0.0.1:11434)로 접근한다
   base-url: ${OLLAMA_BASE_URL:http://host.docker.internal:11434}
+  # 화면에 보이는 버전과 뒤에서 미리 분석할 다음 버전(비우면 없음). 전환 순서는 .env.prod.example 주석
+  prompt-version: ${ANALYSIS_PROMPT_VERSION:aspect-v4}
+  next-prompt-version: ${ANALYSIS_NEXT_PROMPT_VERSION:}
   max-run-duration: ${ANALYSIS_MAX_RUN_DURATION:16h}
   max-reviews-per-run: ${ANALYSIS_MAX_REVIEWS_PER_RUN:10000}
 

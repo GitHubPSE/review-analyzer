@@ -28,5 +28,3 @@ steam:
 
 analysis:
   enabled: false
-  manual:
-    run-on-startup: false

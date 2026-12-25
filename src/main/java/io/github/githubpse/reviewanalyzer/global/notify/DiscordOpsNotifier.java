@@ -38,6 +38,11 @@ public class DiscordOpsNotifier implements OpsNotifier {
 		send(message);
 	}
 
+	@Override
+	public void manualAnalysis(String message) {
+		send(message);
+	}
+
 	private void send(String message) {
 		try {
 			restClient.post()

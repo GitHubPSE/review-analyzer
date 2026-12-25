@@ -67,14 +67,6 @@ class AnalysisPropertiesTest {
 	}
 
 	@Test
-	void 시험_실행_설정이_없으면_꺼진_상태다() {
-		AnalysisProperties properties = properties(20, 10000, 3000);
-
-		assertThat(properties.manual().runOnStartup()).isFalse();
-		assertThat(properties.manual().maxReviews()).isEqualTo(100);
-	}
-
-	@Test
 	void 예전_버전_삭제_설정이_없으면_자동_수동_모두_꺼져_있다() {
 		AnalysisProperties properties = properties(20, 10000, 3000);
 

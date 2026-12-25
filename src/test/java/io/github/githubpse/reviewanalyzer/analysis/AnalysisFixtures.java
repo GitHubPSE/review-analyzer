@@ -1,17 +1,49 @@
 package io.github.githubpse.reviewanalyzer.analysis;
 
 import io.github.githubpse.reviewanalyzer.analysis.config.AnalysisProperties;
+import io.github.githubpse.reviewanalyzer.analysis.dto.Aspect;
 import io.github.githubpse.reviewanalyzer.analysis.dto.PendingReview;
+import io.github.githubpse.reviewanalyzer.analysis.prompt.AnalysisSpec;
+import io.github.githubpse.reviewanalyzer.analysis.prompt.AnalysisSpecs;
+import io.github.githubpse.reviewanalyzer.analysis.prompt.AnalysisVersion;
+import io.github.githubpse.reviewanalyzer.analysis.prompt.AnalysisVersions;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.List;
 import tools.jackson.databind.json.JsonMapper;
 
 /** 분석 테스트 공용. 실제 Ollama 를 부르지 않고 응답 JSON 을 만든다 */
 public final class AnalysisFixtures {
 
 	public static final JsonMapper JSON = JsonMapper.builder().build();
+
+	/**
+	 * 테스트용 두 번째 버전(prompts/aspect-test.txt, 테스트 자원). 항목은 스토리·게임플레이 둘뿐이고,
+	 * 화면 순서(story, gameplay)와 AI 순서(gameplay, story)가 다르다
+	 */
+	public static final AnalysisSpec TEST_SPEC = new AnalysisSpec("aspect-test", List.of(Aspect.STORY, Aspect.GAMEPLAY),
+			List.of(Aspect.GAMEPLAY, Aspect.STORY), AnalysisSpec.AnswerFormat.MENTIONED_ONLY);
+
+	/** 실제 규격(aspect-v4)과 테스트 규격(aspect-test) */
+	public static AnalysisSpecs specs() {
+		return new AnalysisSpecs(List.of(AnalysisSpecs.ASPECT_V4, TEST_SPEC));
+	}
+
+	public static AnalysisVersions versions(AnalysisProperties properties) {
+		return new AnalysisVersions(properties, specs());
+	}
+
+	/** 지금 버전 aspect-v4(다음 버전 없음) */
+	public static AnalysisVersion v4() {
+		return versions(properties(20, 10000, 3000)).current();
+	}
+
+	/** 테스트 버전 aspect-test */
+	public static AnalysisVersion testVersion() {
+		return versions(properties("aspect-test", null, null)).current();
+	}
 
 	public static final Duration MAX_RUN = Duration.ofHours(16);
 
@@ -25,9 +57,22 @@ public final class AnalysisFixtures {
 	public static AnalysisProperties properties(boolean enabled, int batchSize, int batchMaxChars, int reviewMaxChars,
 			Duration maxRunDuration, AnalysisProperties.FailureStop failureStop,
 			AnalysisProperties.OldVersions oldVersions) {
-		return new AnalysisProperties(enabled, "http://ollama.example", "qwen3.5:27b", "aspect-v4",
+		return properties(enabled, "aspect-v4", null, batchSize, batchMaxChars, reviewMaxChars, maxRunDuration,
+				failureStop, oldVersions);
+	}
+
+	/** 지금 버전·다음 버전만 바꾼 설정(나머지는 기본값) */
+	public static AnalysisProperties properties(String promptVersion, String nextPromptVersion,
+			AnalysisProperties.OldVersions oldVersions) {
+		return properties(true, promptVersion, nextPromptVersion, 20, 10000, 3000, MAX_RUN, null, oldVersions);
+	}
+
+	private static AnalysisProperties properties(boolean enabled, String promptVersion, String nextPromptVersion,
+			int batchSize, int batchMaxChars, int reviewMaxChars, Duration maxRunDuration,
+			AnalysisProperties.FailureStop failureStop, AnalysisProperties.OldVersions oldVersions) {
+		return new AnalysisProperties(enabled, "http://ollama.example", "qwen3.5:27b", promptVersion, nextPromptVersion,
 				Duration.ofSeconds(1), Duration.ofMinutes(5), 16384, "30m", batchSize, batchMaxChars, reviewMaxChars,
-				maxRunDuration, 10_000, failureStop, null, oldVersions);
+				maxRunDuration, 10_000, failureStop, oldVersions);
 	}
 
 	/** Ollama /api/chat 응답. content 는 모델이 낸 JSON 문자열 */

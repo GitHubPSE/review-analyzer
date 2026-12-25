@@ -11,6 +11,7 @@ import static org.springframework.test.web.client.response.MockRestResponseCreat
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
 
 import io.github.githubpse.reviewanalyzer.analysis.exception.OllamaUnavailableException;
+import io.github.githubpse.reviewanalyzer.analysis.prompt.AnalysisSpecs;
 import io.github.githubpse.reviewanalyzer.analysis.prompt.AspectPrompt;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -34,7 +35,7 @@ class OllamaClientTest {
 
 	@Test
 	void 생각_모드를_끄고_스키마와_고정_컨텍스트로_요청한다() {
-		var schema = new AspectPrompt(properties(20, 10000, 3000)).schema(2);
+		var schema = new AspectPrompt(properties(20, 10000, 3000)).schema(AnalysisSpecs.ASPECT_V4, 2);
 		server.expect(requestTo("http://ollama.example/api/chat"))
 				.andExpect(method(HttpMethod.POST))
 				.andExpect(content().json("""

@@ -3,6 +3,7 @@ package io.github.githubpse.reviewanalyzer.analysis.parser;
 import io.github.githubpse.reviewanalyzer.analysis.dto.Aspect;
 import io.github.githubpse.reviewanalyzer.analysis.dto.OllamaUsage;
 import io.github.githubpse.reviewanalyzer.analysis.exception.AnalysisResponseException;
+import io.github.githubpse.reviewanalyzer.analysis.prompt.AnalysisSpec;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -38,8 +39,9 @@ public class AspectResponseParser {
 
 	/**
 	 * @param size 묶음 크기. 결과는 i = 1..size 가 정확히 한 번씩 있어야 한다
+	 * @param spec 이 요청의 분석 규격. 규격에 없는 항목이 오면 형식 오류다
 	 */
-	public Parsed parse(String body, int size) {
+	public Parsed parse(String body, int size, AnalysisSpec spec) {
 		JsonNode root = read(body, "응답");
 		OllamaUsage usage = new OllamaUsage(
 				root.path("prompt_eval_count").asInt(0), Duration.ofNanos(root.path("prompt_eval_duration").asLong(0)),
@@ -73,18 +75,18 @@ public class AspectResponseParser {
 			if (byIndex.get(index - 1) != null) {
 				throw new AnalysisResponseException("번호(i) 중복: " + index);
 			}
-			byIndex.set(index - 1, aspects(result, ignoredMixed));
+			byIndex.set(index - 1, aspects(result, spec, ignoredMixed));
 		}
 		return new Parsed(byIndex, usage, ignoredMixed);
 	}
 
-	private Map<String, String> aspects(JsonNode result, Map<String, Integer> ignoredMixed) {
+	private Map<String, String> aspects(JsonNode result, AnalysisSpec spec, Map<String, Integer> ignoredMixed) {
 		Map<String, String> aspects = new HashMap<>();
 		for (Map.Entry<String, JsonNode> field : result.properties()) {
 			if (field.getKey().equals("i")) {
 				continue;
 			}
-			Aspect aspect = Aspect.fromKey(field.getKey())
+			Aspect aspect = Aspect.fromKey(field.getKey()).filter(spec::contains)
 					.orElseThrow(() -> new AnalysisResponseException("모르는 항목: " + field.getKey()));
 			String code = field.getValue().isString() ? field.getValue().asString() : "";
 			if (aspect.isRating() && MIXED_CODE.equals(code)) {

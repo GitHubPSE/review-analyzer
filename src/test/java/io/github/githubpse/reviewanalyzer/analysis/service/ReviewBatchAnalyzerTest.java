@@ -5,6 +5,8 @@ import static io.github.githubpse.reviewanalyzer.analysis.AnalysisFixtures.allSt
 import static io.github.githubpse.reviewanalyzer.analysis.AnalysisFixtures.chatResponse;
 import static io.github.githubpse.reviewanalyzer.analysis.AnalysisFixtures.properties;
 import static io.github.githubpse.reviewanalyzer.analysis.AnalysisFixtures.review;
+import static io.github.githubpse.reviewanalyzer.analysis.AnalysisFixtures.testVersion;
+import static io.github.githubpse.reviewanalyzer.analysis.AnalysisFixtures.v4;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
@@ -12,6 +14,7 @@ import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.then;
@@ -23,6 +26,7 @@ import io.github.githubpse.reviewanalyzer.analysis.client.OllamaClient;
 import io.github.githubpse.reviewanalyzer.analysis.dto.PendingReview;
 import io.github.githubpse.reviewanalyzer.analysis.exception.OllamaUnavailableException;
 import io.github.githubpse.reviewanalyzer.analysis.parser.AspectResponseParser;
+import io.github.githubpse.reviewanalyzer.analysis.prompt.AnalysisVersion;
 import io.github.githubpse.reviewanalyzer.analysis.prompt.AspectPrompt;
 import java.time.Clock;
 import java.time.Instant;
@@ -35,6 +39,8 @@ class ReviewBatchAnalyzerTest {
 
 	static final Instant NOW = Instant.parse("2026-11-29T17:00:00Z");
 
+	static final AnalysisVersion V4 = v4();
+
 	OllamaClient ollamaClient = mock(OllamaClient.class);
 	AnalysisWriter writer = mock(AnalysisWriter.class);
 	ReviewBatchAnalyzer analyzer = new ReviewBatchAnalyzer(ollamaClient, new AspectPrompt(properties(20, 10000, 3000)),
@@ -46,15 +52,29 @@ class ReviewBatchAnalyzerTest {
 	void 묶음을_한_번에_요청하고_결과를_리뷰_ID로_저장한다() {
 		given(ollamaClient.chat(anyString(), anyString(), any(), anyInt())).willReturn(allStoryPositive(4));
 
-		ReviewBatchAnalyzer.Outcome outcome = analyzer.analyze(batch, NOW.plusSeconds(60));
+		ReviewBatchAnalyzer.Outcome outcome = analyzer.analyze(V4, batch, NOW.plusSeconds(60));
 
 		assertThat(outcome.succeeded()).isEqualTo(4);
 		assertThat(outcome.requests()).isEqualTo(1);
 		assertThat(outcome.usage().outputTokens()).isEqualTo(20);
-		then(writer).should().saveSuccess(Map.of(1L, Map.of("story", "positive"), 2L, Map.of("story", "positive"),
+		then(writer).should().saveSuccess(V4, Map.of(1L, Map.of("story", "positive"), 2L, Map.of("story", "positive"),
 				3L, Map.of("story", "positive"), 4L, Map.of("story", "positive")));
 		// 출력 상한: 4건 × 64 + 32
 		then(ollamaClient).should().chat(anyString(), anyString(), any(), eq(288));
+	}
+
+	@Test
+	void 넘겨받은_버전의_지시문_스키마_규격으로_요청하고_그_버전으로_저장한다() {
+		AnalysisVersion test = testVersion();
+		given(ollamaClient.chat(anyString(), anyString(), any(), anyInt())).willReturn(allStoryPositive(4));
+
+		analyzer.analyze(test, batch, NOW.plusSeconds(60));
+
+		then(ollamaClient).should().chat(eq(test.systemPrompt()), anyString(),
+				argThat(schema -> schema.path("properties").path("results").path("items").path("properties")
+						.propertyNames().equals(java.util.Set.of("i", "gameplay", "story"))),
+				anyInt());
+		then(writer).should().saveSuccess(eq(test), any());
 	}
 
 	@Test
@@ -65,13 +85,13 @@ class ReviewBatchAnalyzerTest {
 			return allStoryPositive(size == 4 ? 3 : size);
 		});
 
-		ReviewBatchAnalyzer.Outcome outcome = analyzer.analyze(batch, NOW.plusSeconds(60));
+		ReviewBatchAnalyzer.Outcome outcome = analyzer.analyze(V4, batch, NOW.plusSeconds(60));
 
 		assertThat(outcome.succeeded()).isEqualTo(4);
 		assertThat(outcome.requests()).isEqualTo(3);
 		assertThat(outcome.splits()).isEqualTo(1);
-		then(writer).should(times(2)).saveSuccess(any());
-		then(writer).should(never()).saveFailed(anyLong(), anyString());
+		then(writer).should(times(2)).saveSuccess(any(), any());
+		then(writer).should(never()).saveFailed(any(), anyLong(), anyString());
 	}
 
 	@Test
@@ -82,11 +102,11 @@ class ReviewBatchAnalyzerTest {
 			return message.contains("다") ? chatResponse("{\"results\":") : allStoryPositive(sizeOf(message));
 		});
 
-		ReviewBatchAnalyzer.Outcome outcome = analyzer.analyze(batch, NOW.plusSeconds(60));
+		ReviewBatchAnalyzer.Outcome outcome = analyzer.analyze(V4, batch, NOW.plusSeconds(60));
 
 		assertThat(outcome.succeeded()).isEqualTo(3);
 		assertThat(outcome.failed()).isEqualTo(1);
-		then(writer).should().saveFailed(eq(3L), contains("JSON 파싱 실패"));
+		then(writer).should().saveFailed(eq(V4), eq(3L), contains("JSON 파싱 실패"));
 	}
 
 	@Test
@@ -94,14 +114,14 @@ class ReviewBatchAnalyzerTest {
 		given(ollamaClient.chat(anyString(), anyString(), any(), anyInt()))
 				.willThrow(new OllamaUnavailableException("연결 거부", null));
 
-		assertThatThrownBy(() -> analyzer.analyze(batch, NOW.plusSeconds(60)))
+		assertThatThrownBy(() -> analyzer.analyze(V4, batch, NOW.plusSeconds(60)))
 				.isInstanceOf(OllamaUnavailableException.class);
 		then(writer).shouldHaveNoInteractions();
 	}
 
 	@Test
 	void 마감이_지났으면_요청하지_않고_기록하지_않는다() {
-		ReviewBatchAnalyzer.Outcome outcome = analyzer.analyze(batch, NOW);
+		ReviewBatchAnalyzer.Outcome outcome = analyzer.analyze(V4, batch, NOW);
 
 		assertThat(outcome.stoppedByDeadline()).isTrue();
 		assertThat(outcome.requests()).isZero();

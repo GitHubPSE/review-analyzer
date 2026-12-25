@@ -1,5 +1,6 @@
 package io.github.githubpse.reviewanalyzer.analysis.prompt;
 
+import static io.github.githubpse.reviewanalyzer.analysis.AnalysisFixtures.TEST_SPEC;
 import static io.github.githubpse.reviewanalyzer.analysis.AnalysisFixtures.properties;
 import static io.github.githubpse.reviewanalyzer.analysis.AnalysisFixtures.review;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -14,12 +15,14 @@ class AspectPromptTest {
 
 	@Test
 	void 프롬프트_버전에_맞는_지시문_파일을_읽는다() {
-		AspectPrompt full = new AspectPrompt(properties(20, 10000, 3000));
+		AnalysisVersion v4 = new AnalysisVersions(properties(20, 10000, 3000), new AnalysisSpecs()).current();
 
-		assertThat(full.systemPrompt()).contains("gameplay: p = positive, n = negative.", "difficulty: e = easy",
+		assertThat(v4.name()).isEqualTo("aspect-v4");
+		assertThat(v4.spec()).isEqualTo(AnalysisSpecs.ASPECT_V4);
+		assertThat(v4.systemPrompt()).contains("gameplay: p = positive, n = negative.", "difficulty: e = easy",
 				"length: s = short", "What does not count:", "service: p / n.", "BattlEye",
 				"Rating aspects (gameplay, story, graphics, sound, performance, value, service) are only p or n.");
-		assertThat(full.systemPrompt()).doesNotContain("m = mixed", "p / n / m");
+		assertThat(v4.systemPrompt()).doesNotContain("m = mixed", "p / n / m");
 	}
 
 	@Test
@@ -48,7 +51,7 @@ class AspectPromptTest {
 
 	@Test
 	void 스키마는_결과_수를_묶음_크기로_고정하고_항목별_한_글자_값만_허용한다() {
-		JsonNode schema = prompt.schema(3);
+		JsonNode schema = prompt.schema(AnalysisSpecs.ASPECT_V4, 3);
 		JsonNode results = schema.path("properties").path("results");
 		JsonNode item = results.path("items");
 
@@ -62,5 +65,14 @@ class AspectPromptTest {
 		assertThat(item.path("properties").path("difficulty").path("enum").toString()).isEqualTo("[\"e\",\"n\",\"h\"]");
 		assertThat(item.path("properties").path("length").path("enum").toString()).isEqualTo("[\"s\",\"m\",\"l\"]");
 		assertThat(item.path("properties").size()).isEqualTo(10);   // i + 9개 항목
+	}
+
+	@Test
+	void 스키마에는_그_버전_규격의_항목만_AI_순서대로_넣는다() {
+		JsonNode properties = prompt.schema(TEST_SPEC, 2).path("properties").path("results").path("items")
+				.path("properties");
+
+		assertThat(properties.propertyNames()).containsExactly("i", "gameplay", "story");
+		assertThat(properties.path("story").path("enum").toString()).isEqualTo("[\"p\",\"n\"]");
 	}
 }

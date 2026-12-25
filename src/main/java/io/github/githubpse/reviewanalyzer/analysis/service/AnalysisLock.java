@@ -5,7 +5,7 @@ import javax.sql.DataSource;
 import org.springframework.stereotype.Component;
 
 /**
- * 분석 실행 잠금. 정기 분석, 시험 실행(별도 컨테이너), 예전 버전 삭제가 동시에 돌지 않게 한다.
+ * 분석 실행 잠금. 정기 분석, 수동 분석(별도 컨테이너), 예전 버전 삭제가 동시에 돌지 않게 한다.
  * 수집 잠금과는 키가 달라 서로 막지 않는다.
  */
 @Component
