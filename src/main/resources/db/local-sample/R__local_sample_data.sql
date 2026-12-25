@@ -12,6 +12,7 @@
 --   4위 Stardew Valley  : 영어 리뷰만 있음 → 한국어 리뷰 없음 화면
 --   5위 (수집 중)        : 이름·이미지·평가가 없는 수집 중 카드
 --   장르는 수집 중 게임만 없고(Stardew 는 3개라 목록에서 2개만 보이는지 확인), 메타크리틱은 CS2 만 없다
+--   개발사·배급사·카테고리도 수집 중 게임만 없다. Stardew 는 개발사와 배급사가 같고, ELDEN RING 은 배급사가 둘이다
 
 DELETE FROM review WHERE game_id IN (SELECT id FROM game WHERE steam_app_id IN (1245620, 1086940, 413150, 730, 1091500));
 DELETE FROM game_price_history WHERE game_id IN (SELECT id FROM game WHERE steam_app_id IN (1245620, 1086940, 413150, 730, 1091500));
@@ -60,6 +61,28 @@ JOIN (VALUES (1245620, 1), (1245620, 3), (1086940, 3), (1086940, 25), (413150, 2
 UPDATE game g SET metacritic_score = v.score
 FROM (VALUES (1245620, 94), (1086940, 68), (413150, 45)) AS v(app_id, score)
 WHERE g.steam_app_id = v.app_id;
+
+-- 개발사·배급사. 회사 이름 안에 쉼표가 있는 경우를 넣어 둔다
+UPDATE game g SET developers = v.developers, publishers = v.publishers
+FROM (VALUES
+    (1245620, ARRAY['FromSoftware, Inc.'], ARRAY['FromSoftware, Inc.', 'Bandai Namco Entertainment']),
+    (1086940, ARRAY['Larian Studios'], ARRAY['Larian Studios']),
+    (413150, ARRAY['ConcernedApe'], ARRAY['ConcernedApe']),
+    (730, ARRAY['Valve'], ARRAY['Valve'])) AS v(app_id, developers, publishers)
+WHERE g.steam_app_id = v.app_id;
+
+-- 카테고리(Steam 카테고리 번호). 상세는 싱글·멀티·협동·컨트롤러만 보여 준다. 24 와 22 는 보이지 않아야 한다
+--   ELDEN RING 은 네 가지 모두, CS2 는 멀티만
+INSERT INTO category (id, name) VALUES (1, '멀티플레이어'), (2, '싱글 플레이어'), (9, '협동'), (18, '컨트롤러 일부 지원'),
+    (22, 'Steam 도전 과제'), (24, '공유 및 분할 화면'), (28, '컨트롤러 완벽 지원'), (36, '온라인 PvP'), (38, '온라인 협동')
+ON CONFLICT (id) DO NOTHING;
+INSERT INTO game_category (game_id, category_id)
+SELECT g.id, v.category_id
+FROM game g
+JOIN (VALUES (1245620, 2), (1245620, 1), (1245620, 36), (1245620, 38), (1245620, 28), (1245620, 22),
+             (1086940, 2), (1086940, 9), (1086940, 38), (1086940, 24), (1086940, 28),
+             (413150, 2), (413150, 9), (413150, 38), (413150, 18),
+             (730, 1), (730, 36), (730, 22)) AS v(app_id, category_id) ON v.app_id = g.steam_app_id;
 
 -- 가격: Steam 원본 단위(KRW x 100). 무료 게임과 수집 중 게임은 이력이 없다
 INSERT INTO game_price_history (game_id, currency, initial_price, final_price, discount_percent, collected_date)
@@ -295,6 +318,7 @@ JOIN (VALUES
 -- 등급은 언급(긍정 + 부정) 30건부터 긍정 비율만으로 붙는다
 --   ELDEN RING(28건): 언급은 있지만 30건이 안 돼 전부 리뷰 부족
 --   Baldur's Gate 3(515건): 재미를 뺀 7개 항목에 등급 7단계가 하나씩 나온다. 재미(v5)는 리뷰 부족
+--     강점 후보 3개(gameplay·story·graphics)와 약점 후보 3개(service·value·performance) 중 앞의 2개씩 보인다
 --   난이도·분량(v4)은 모두 30건 미만이라 가장 많은 값이 나오지 않는다
 --   Stardew Valley(4건): 전부 리뷰 부족
 --   Counter-Strike 2: 분석 없음 → "아직 분석된 리뷰가 없어요"
@@ -362,7 +386,7 @@ SELECT id, aspect, value FROM (
           ('gameplay',    500, 500),   -- 압도적으로 긍정적(가장 긴 라벨)
           ('story',        89,  74),   -- 매우 긍정적
           ('graphics',    100,  72),   -- 72% → 대체로 긍정적
-          ('sound',        40,  20),   -- 50% → 복합적
+          ('sound',        40,  20),   -- 50% → 복합적, 40건이라 참고용
           ('performance',  90,  27),   -- 대체로 부정적
           ('value',        60,   6),   -- 10% → 매우 부정적
           ('service',      98,   3)    -- 압도적으로 부정적

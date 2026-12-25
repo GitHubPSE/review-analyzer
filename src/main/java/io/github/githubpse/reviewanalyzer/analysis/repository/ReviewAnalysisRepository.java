@@ -59,18 +59,22 @@ public interface ReviewAnalysisRepository extends JpaRepository<ReviewAnalysis, 
 			""", nativeQuery = true)
 	long countPending(@Param("promptVersion") String promptVersion);
 
-	/** 게임 1개에서 이 버전으로 성공한 박스 안 리뷰 분석 수와 마지막 분석 시각. 점수는 박스 안 리뷰만으로 낸다 */
+	/** 게임 1개에서 이 버전으로 성공한 박스 안 리뷰 분석 수(언어별로도)와 마지막 분석 시각. 점수는 박스 안 리뷰만으로 낸다 */
 	@Query("""
-			SELECT new io.github.githubpse.reviewanalyzer.analysis.dto.AnalyzedReviewStats(COUNT(a), MAX(a.analyzedAt))
+			SELECT new io.github.githubpse.reviewanalyzer.analysis.dto.AnalyzedReviewStats(COUNT(a),
+			  COUNT(CASE WHEN a.review.language = io.github.githubpse.reviewanalyzer.review.entity.Review.KOREAN THEN 1 END),
+			  COUNT(CASE WHEN a.review.language = io.github.githubpse.reviewanalyzer.review.entity.Review.ENGLISH THEN 1 END),
+			  MAX(a.analyzedAt))
 			FROM ReviewAnalysis a
 			WHERE a.review.game.id = :gameId AND a.review.inBox = true AND a.promptVersion = :promptVersion
 			  AND a.status = io.github.githubpse.reviewanalyzer.analysis.entity.AnalysisStatus.SUCCESS
 			""")
 	AnalyzedReviewStats findStats(@Param("gameId") Long gameId, @Param("promptVersion") String promptVersion);
 
-	/** 게임 1개에서 이 버전으로 성공한 박스 안 리뷰 분석의 항목·값별 리뷰 수. 집계는 DB 에서 한다 */
+	/** 게임 1개에서 이 버전으로 성공한 박스 안 리뷰 분석의 항목·값별 리뷰 수와 그중 한국어(korean = 한국어 언어 코드) 리뷰 수. 집계는 DB 에서 한다 */
 	@Query(value = """
-			SELECT s.aspect AS aspect, s.value AS value, COUNT(*) AS count
+			SELECT s.aspect AS aspect, s.value AS value, COUNT(*) AS count,
+			  COUNT(*) FILTER (WHERE r.language = :korean) AS koreanCount
 			FROM review_aspect s
 			JOIN review_analysis a ON a.id = s.analysis_id
 			JOIN review r ON r.id = a.review_id
@@ -78,7 +82,7 @@ public interface ReviewAnalysisRepository extends JpaRepository<ReviewAnalysis, 
 			GROUP BY s.aspect, s.value
 			""", nativeQuery = true)
 	List<AspectValueCount> countAspectValues(@Param("gameId") Long gameId,
-			@Param("promptVersion") String promptVersion);
+			@Param("promptVersion") String promptVersion, @Param("korean") String korean);
 
 	/** 주어진 리뷰들이 이 버전의 성공한 분석에서 말한 항목과 값. 리뷰 목록 한 페이지를 한 번에 읽는다. 빈 컬렉션은 넘기지 않는다 */
 	@Query(value = """

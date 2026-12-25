@@ -8,4 +8,7 @@ public interface AspectValueCount {
 	String getValue();
 
 	long getCount();
+
+	/** getCount 중 한국어 리뷰 수 */
+	long getKoreanCount();
 }

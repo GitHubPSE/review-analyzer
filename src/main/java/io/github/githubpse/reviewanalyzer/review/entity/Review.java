@@ -28,6 +28,11 @@ import lombok.NoArgsConstructor;
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class Review {
 
+	/** Steam 언어 코드: 한국어 */
+	public static final String KOREAN = "koreana";
+	/** Steam 언어 코드: 영어 */
+	public static final String ENGLISH = "english";
+
 	@Id
 	@GeneratedValue(strategy = GenerationType.IDENTITY)
 	private Long id;

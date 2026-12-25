@@ -4,10 +4,16 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import io.github.githubpse.reviewanalyzer.TestcontainersConfiguration;
 import io.github.githubpse.reviewanalyzer.analysis.dto.Aspect;
+import io.github.githubpse.reviewanalyzer.analysis.dto.AspectConfidence;
 import io.github.githubpse.reviewanalyzer.analysis.dto.AspectLabel;
+import io.github.githubpse.reviewanalyzer.analysis.dto.AspectSummaryResponse;
 import io.github.githubpse.reviewanalyzer.analysis.dto.RatingAspectStat;
 import io.github.githubpse.reviewanalyzer.analysis.prompt.AnalysisSpec;
 import io.github.githubpse.reviewanalyzer.analysis.prompt.AnalysisSpecs;
+import io.github.githubpse.reviewanalyzer.analysis.service.AspectSummaryQueryService;
+import io.github.githubpse.reviewanalyzer.catalog.dto.GameDetailResponse;
+import io.github.githubpse.reviewanalyzer.catalog.dto.GameFeature;
+import io.github.githubpse.reviewanalyzer.catalog.service.GameQueryService;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
@@ -30,6 +36,12 @@ class LocalSampleDataTest {
 
 	@Autowired
 	JdbcTemplate jdbc;
+
+	@Autowired
+	AspectSummaryQueryService aspectSummaryQueryService;
+
+	@Autowired
+	GameQueryService gameQueryService;
 
 	/** 기본 프롬프트 버전을 올리고 샘플을 안 더하면 아래 테스트가 실패한다 */
 	@Value("${analysis.prompt-version}")
@@ -68,6 +80,23 @@ class LocalSampleDataTest {
 		// 할인 중인 최근 가격
 		assertThat(count("SELECT COUNT(*) FROM game_price_history WHERE discount_percent > 0 AND collected_date = CURRENT_DATE"))
 				.isPositive();
+	}
+
+	@Test
+	void BG3_상세와_집계에서_새_필드를_볼_수_있다() {
+		long bg3 = jdbc.queryForObject("SELECT id FROM game WHERE steam_app_id = 1086940", Long.class);
+		AspectSummaryResponse summary = aspectSummaryQueryService.getSummary(bg3);
+		GameDetailResponse detail = gameQueryService.getGame(bg3);
+
+		// 후보가 3개씩이라 2개로 줄어드는 경우, 참고용(사운드 40건), 한·영 건수
+		assertThat(summary.strengths()).containsExactly("gameplay", "story");
+		assertThat(summary.weaknesses()).containsExactly("service", "value");
+		assertThat(((RatingAspectStat) summary.aspects().get("sound")).confidence()).isEqualTo(AspectConfidence.REFERENCE);
+		assertThat(summary.analyzedKoreanCount()).isEqualTo(10);
+		assertThat(summary.analyzedEnglishCount()).isEqualTo(505);
+		assertThat(detail.developers()).containsExactly("Larian Studios");
+		assertThat(detail.features())
+				.containsExactly(GameFeature.SINGLE_PLAYER, GameFeature.CO_OP, GameFeature.CONTROLLER);
 	}
 
 	private long koreanReviews(long appId) {
@@ -116,7 +145,7 @@ class LocalSampleDataTest {
 				""";
 		int positive = jdbc.queryForObject(sql, Integer.class, aspect, "positive");
 		int negative = jdbc.queryForObject(sql, Integer.class, aspect, "negative");
-		return RatingAspectStat.of(Map.of("positive", positive, "negative", negative), 515).label();
+		return RatingAspectStat.of(Map.of("positive", positive, "negative", negative), 0, 515).label();
 	}
 
 	private List<String> sampleAspects(String version) {

@@ -5,9 +5,11 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import io.github.githubpse.reviewanalyzer.RepositoryTest;
 import io.github.githubpse.reviewanalyzer.analysis.AnalysisFixtures;
+import io.github.githubpse.reviewanalyzer.analysis.dto.RatingAspectStat;
 import io.github.githubpse.reviewanalyzer.analysis.entity.ReviewAnalysis;
 import io.github.githubpse.reviewanalyzer.analysis.prompt.AnalysisVersions;
 import io.github.githubpse.reviewanalyzer.analysis.repository.ReviewAnalysisRepository;
+import io.github.githubpse.reviewanalyzer.analysis.service.AspectSummaryQueryService;
 import io.github.githubpse.reviewanalyzer.analysis.service.ReviewAspectQueryService;
 import io.github.githubpse.reviewanalyzer.catalog.entity.Game;
 import io.github.githubpse.reviewanalyzer.catalog.repository.GameRepository;
@@ -119,6 +121,21 @@ class ReviewAspectFilterTest {
 		assertThat(aspectsOf(page, "e")).isEmpty();
 		assertThat(aspectsOf(page, "failed")).isEmpty();
 		assertThat(aspectsOf(page, "none")).isEmpty();
+	}
+
+	@Test
+	void 항목으로_거른_목록의_건수는_집계의_한국어_언급_수와_같다() {
+		var summary = new AspectSummaryQueryService(gameRepository, analysisRepository,
+				AnalysisFixtures.versions(AnalysisFixtures.properties(V4, V5, null))).getSummary(game.getId());
+
+		for (String aspect : List.of("performance", "service", "story", "sound")) {
+			RatingAspectStat stat = (RatingAspectStat) summary.aspects().get(aspect);
+			assertThat(contents(service, ReviewListSort.HELPFUL, aspect, null)).hasSize(stat.koreanMentionCount());
+		}
+		// 영어 리뷰 1건은 합계에만 든다
+		RatingAspectStat performance = (RatingAspectStat) summary.aspects().get("performance");
+		assertThat(performance.mentionCount()).isEqualTo(5);
+		assertThat(performance.koreanMentionCount()).isEqualTo(4);
 	}
 
 	@Test

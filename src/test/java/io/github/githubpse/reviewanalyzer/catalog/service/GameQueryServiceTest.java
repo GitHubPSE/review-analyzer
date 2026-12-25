@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import io.github.githubpse.reviewanalyzer.RepositoryTest;
 import io.github.githubpse.reviewanalyzer.catalog.dto.GameDetailResponse;
+import io.github.githubpse.reviewanalyzer.catalog.dto.GameFeature;
 import io.github.githubpse.reviewanalyzer.catalog.dto.GameStatus;
 import io.github.githubpse.reviewanalyzer.catalog.dto.GameSummaryResponse;
 import io.github.githubpse.reviewanalyzer.catalog.dto.PriceResponse;
@@ -128,6 +129,51 @@ class GameQueryServiceTest {
 		assertThat(games.get(1).id()).isEqualTo(plain.getId());
 		assertThat(games.get(1).genres()).isEmpty();
 		assertThat(games.get(1).metacriticScore()).isNull();
+	}
+
+	@Test
+	void 상세는_장르_개발사_배급사_메타크리틱_플레이_방식을_준다() {
+		Game elden = ranked(credited(999_381L), 1);
+		flushAndClear();
+
+		GameDetailResponse detail = service.getGame(elden.getId());
+
+		assertThat(detail.genres()).containsExactly("액션", "RPG");   // Steam 장르 번호 순, 목록과 같다
+		assertThat(detail.developers()).containsExactly("FromSoftware, Inc.");
+		assertThat(detail.publishers()).containsExactly("FromSoftware, Inc.", "Bandai Namco");
+		assertThat(detail.metacriticScore()).isEqualTo(94);
+		assertThat(detail.features()).containsExactly(GameFeature.SINGLE_PLAYER, GameFeature.CO_OP);
+	}
+
+	@Test
+	void 장르_개발사_카테고리가_없는_게임은_빈_배열이고_메타크리틱은_null이다() {
+		Game plain = ranked(readyGame(999_382L, "Plain", false), 1);
+		Game free = ranked(readyGame(999_383L, "Plain Free", true), 2);
+		flushAndClear();
+
+		for (Game game : List.of(plain, free)) {
+			GameDetailResponse detail = service.getGame(game.getId());
+			assertThat(detail.genres()).isEmpty();
+			assertThat(detail.developers()).isEmpty();
+			assertThat(detail.publishers()).isEmpty();
+			assertThat(detail.features()).isEmpty();
+			assertThat(detail.metacriticScore()).isNull();
+		}
+	}
+
+	@Test
+	void 순위_밖_게임도_장르_개발사_배급사_플레이_방식은_주고_메타크리틱은_숨긴다() {
+		Game dropped = credited(999_384L);
+		flushAndClear();
+
+		GameDetailResponse detail = service.getGame(dropped.getId());
+
+		assertThat(detail.ranked()).isFalse();
+		assertThat(detail.genres()).containsExactly("액션", "RPG");
+		assertThat(detail.developers()).containsExactly("FromSoftware, Inc.");
+		assertThat(detail.publishers()).containsExactly("FromSoftware, Inc.", "Bandai Namco");
+		assertThat(detail.features()).containsExactly(GameFeature.SINGLE_PLAYER, GameFeature.CO_OP);
+		assertThat(detail.metacriticScore()).isNull();
 	}
 
 	@Test
@@ -275,6 +321,16 @@ class GameQueryServiceTest {
 		game.updateReviewSummary(8, 900, 100, 1000);
 		game.markSynced(Instant.parse("2026-11-14T16:00:00Z"));
 		return gameRepository.save(game);
+	}
+
+	/** 장르·개발사·배급사·메타크리틱·카테고리가 모두 있는 게임(순위 밖) */
+	private Game credited(long steamAppId) {
+		Game game = readyGame(steamAppId, "Elden", false);
+		game.updateCredits(List.of("FromSoftware, Inc."), List.of("FromSoftware, Inc.", "Bandai Namco"), 94);
+		gameRepository.saveAndFlush(game);
+		gameTagRepository.replaceGenres(game.getId(), Map.of(3, "RPG", 1, "액션"));
+		gameTagRepository.replaceCategories(game.getId(), Map.of(38, "온라인 협동", 2, "싱글 플레이어", 24, "공유 및 분할 화면"));
+		return game;
 	}
 
 	private Game ranked(Game game, int rank) {
