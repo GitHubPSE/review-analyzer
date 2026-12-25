@@ -19,5 +19,7 @@ export default defineConfig({
   },
   test: {
     environment: 'node',
+    // 테스트는 CSS 를 빈 파일로 읽는다. 띠 높이를 비교하는 index.css 만 실제 내용으로 읽는다
+    css: { include: [/src\/index\.css/] },
   },
 })

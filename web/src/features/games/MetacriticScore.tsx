@@ -15,7 +15,7 @@ const TONE_CLASS: Record<MetacriticTone, string> = {
  * 메타크리틱 점수. 진한 네모 상자 안 숫자 + 작은 회색 "메타크리틱"(Steam 평가의 연한 둥근 배지와 구분된다).
  * 색만으로 뜻을 전하지 않게 숫자를 늘 보여 주고, 화면 읽기와 툴팁에는 "메타크리틱 86점, 호평"처럼 구간 이름을 준다.
  * 로고·이미지는 쓰지 않는다(상표). 점수가 없으면 아무것도 그리지 않는다. 목록·상세 공통 크기.
- * showLabel=false 면 보이는 "메타크리틱" 글자만 뺀다(좁은 모바일 줄). 화면 읽기·툴팁 문구는 그대로다.
+ * showLabel=false 면 보이는 "메타크리틱" 글자만 뺀다(목록 카드). 화면 읽기·툴팁 문구는 그대로다.
  */
 export function MetacriticScore({ score, showLabel = true }: { score: number | null; showLabel?: boolean }) {
   // == null: 필드가 없는 예전 API 응답(undefined)도 그리지 않는다

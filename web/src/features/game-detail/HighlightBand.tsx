@@ -22,7 +22,7 @@ export function HighlightBand({ gameId }: { gameId: number }) {
   return (
     <section
       aria-label="강점과 약점"
-      className="flex flex-wrap items-center gap-x-5 gap-y-2 rounded-xl bg-primary/10 px-4 py-3 text-sm"
+      className="flex flex-wrap items-center gap-x-5 gap-y-2 rounded-xl border bg-card px-4 py-3 text-sm"
     >
       <Highlights title="강점" names={strengths} chipClass={POSITIVE_CHIP_CLASS} />
       <Highlights title="약점" names={weaknesses} chipClass={NEGATIVE_CHIP_CLASS} />

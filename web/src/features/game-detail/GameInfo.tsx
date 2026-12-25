@@ -1,8 +1,10 @@
+import type { Ref } from 'react'
 import { ExternalLink } from 'lucide-react'
 import type { GameDetail } from '@/api/types'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
+import { gameName } from '@/features/games/gameText'
 import { visibleGenres } from '@/features/games/genres'
 import { GameImage } from '@/features/games/GameImage'
 import { KoreanSupportBadges } from '@/features/games/KoreanSupportBadges'
@@ -22,7 +24,7 @@ const HEADER_GRID =
   "grid grid-cols-[120px_minmax(0,1fr)] gap-x-4 gap-y-3 [grid-template-areas:'image_info''desc_desc''price_price'] md:grid-cols-[240px_minmax(0,1fr)_auto] md:grid-rows-[auto_1fr] md:gap-x-6 md:[grid-template-areas:'image_info_price''image_desc_price'] lg:grid-cols-[300px_minmax(0,1fr)_auto]"
 
 /** 상세 머리: 이미지, 순위·이름·출시일·장르·개발사·플레이 방식·Steam 평가·메타크리틱·한국어 지원·소개, 가격과 상점 링크. 순위 안 게임용 */
-export function GameInfo({ game }: { game: GameDetail }) {
+export function GameInfo({ game, nameRef }: { game: GameDetail; nameRef?: Ref<HTMLHeadingElement> }) {
   return (
     <section className={HEADER_GRID}>
       <GameImage src={game.headerImageUrl} alt="" className="rounded-lg [grid-area:image] md:rounded-xl" />
@@ -35,8 +37,8 @@ export function GameInfo({ game }: { game: GameDetail }) {
           </p>
         )}
         <div className="flex flex-wrap items-center gap-2">
-          <h1 className="font-heading text-lg font-bold tracking-tight md:text-2xl">
-            {game.name ? decodeHtmlEntities(game.name) : `Steam 앱 ${game.steamAppId}`}
+          <h1 ref={nameRef} className="font-heading text-lg font-bold tracking-tight md:text-2xl">
+            {gameName(game)}
           </h1>
           {game.status === 'COLLECTING' && <Badge variant="outline">수집 중</Badge>}
           {game.comingSoon && <Badge variant="secondary">출시 예정</Badge>}

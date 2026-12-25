@@ -48,18 +48,50 @@ describe('emptyReviewText', () => {
 })
 
 describe('shouldScrollToReviews', () => {
-  it('제목이 화면 안에 다 보이면 움직이지 않는다', () => {
-    expect(shouldScrollToReviews({ top: 0, bottom: 24 }, 800, true)).toBe(false)
-    expect(shouldScrollToReviews({ top: 776, bottom: 800 }, 800, true)).toBe(false)
+  const phone = { width: 360, height: 740 }
+  const desktop = { width: 1280, height: 800 }
+  const at = (top: number) => ({ top, bottom: top + 22 })
+
+  it('좁은 화면에서 고를 때 제목이 맨 아래에 걸쳐 있거나 화면 밖이면 움직인다', () => {
+    expect(shouldScrollToReviews(at(718), phone, true)).toBe(true)
+    expect(shouldScrollToReviews(at(730), phone, true)).toBe(true)
+    expect(shouldScrollToReviews(at(1368), phone, true)).toBe(true)
+    expect(shouldScrollToReviews(at(-1), phone, true)).toBe(true)
   })
 
-  it('고를 때는 제목이 위나 아래로 벗어나 있으면 움직인다', () => {
-    expect(shouldScrollToReviews({ top: -1, bottom: 23 }, 800, true)).toBe(true)
-    expect(shouldScrollToReviews({ top: 790, bottom: 814 }, 800, true)).toBe(true)
+  it('좁은 화면에서 고를 때 제목이 위쪽 절반에 보이면 그대로 둔다', () => {
+    expect(shouldScrollToReviews(at(48), phone, true)).toBe(false)
+    expect(shouldScrollToReviews(at(370), phone, true)).toBe(false)
+    expect(shouldScrollToReviews(at(371), phone, true)).toBe(true)
   })
 
-  it('해제할 때는 제목이 아래에 있으면 그대로 둔다', () => {
-    expect(shouldScrollToReviews({ top: 790, bottom: 814 }, 800, false)).toBe(false)
-    expect(shouldScrollToReviews({ top: -900, bottom: -876 }, 800, false)).toBe(true)
+  it('넓은 화면에서 고를 때는 제목이 화면 밖일 때만 움직인다', () => {
+    expect(shouldScrollToReviews(at(48), desktop, true)).toBe(false)
+    expect(shouldScrollToReviews(at(542), desktop, true)).toBe(false)
+    expect(shouldScrollToReviews(at(778), desktop, true)).toBe(false)
+    expect(shouldScrollToReviews(at(779), desktop, true)).toBe(true)
+    expect(shouldScrollToReviews(at(-1), desktop, true)).toBe(true)
+  })
+
+  it('제목이 고정된 이름 띠(48px) 뒤에 있으면 고를 때도 해제할 때도 움직인다', () => {
+    for (const viewport of [phone, desktop]) {
+      for (const selecting of [true, false]) {
+        expect(shouldScrollToReviews(at(47), viewport, selecting)).toBe(true)
+        expect(shouldScrollToReviews(at(48), viewport, selecting)).toBe(false)
+      }
+    }
+  })
+
+  it('1023px까지는 좁은 화면, 1024px부터는 넓은 화면의 규칙을 쓴다', () => {
+    expect(shouldScrollToReviews(at(500), { width: 1023, height: 800 }, true)).toBe(true)
+    expect(shouldScrollToReviews(at(500), { width: 1024, height: 800 }, true)).toBe(false)
+  })
+
+  it('해제할 때는 폭과 상관없이 제목이 위로 지나갔을 때만 움직인다', () => {
+    for (const viewport of [phone, desktop]) {
+      expect(shouldScrollToReviews(at(718), viewport, false)).toBe(false)
+      expect(shouldScrollToReviews(at(1368), viewport, false)).toBe(false)
+      expect(shouldScrollToReviews(at(-900), viewport, false)).toBe(true)
+    }
   })
 })
