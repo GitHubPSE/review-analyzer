@@ -5,12 +5,12 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import io.github.githubpse.reviewanalyzer.RepositoryTest;
 import io.github.githubpse.reviewanalyzer.analysis.AnalysisFixtures;
-import io.github.githubpse.reviewanalyzer.analysis.config.AnalysisProperties;
 import io.github.githubpse.reviewanalyzer.analysis.dto.Aspect;
 import io.github.githubpse.reviewanalyzer.analysis.dto.AspectSummaryResponse;
 import io.github.githubpse.reviewanalyzer.analysis.dto.RatingAspectStat;
 import io.github.githubpse.reviewanalyzer.analysis.dto.ScaleAspectStat;
 import io.github.githubpse.reviewanalyzer.analysis.entity.ReviewAnalysis;
+import io.github.githubpse.reviewanalyzer.analysis.prompt.AnalysisVersions;
 import io.github.githubpse.reviewanalyzer.analysis.repository.ReviewAnalysisRepository;
 import io.github.githubpse.reviewanalyzer.catalog.entity.Game;
 import io.github.githubpse.reviewanalyzer.catalog.exception.GameNotFoundException;
@@ -28,20 +28,21 @@ import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 
-/** 현재 프롬프트 버전(aspect-v4)의 성공한 분석만, 이 게임 것만 센다 */
+/** 현재 프롬프트 버전(aspect-v4)의 성공한 분석만, 이 게임 것만 센다. 다음 버전(aspect-test) 분석은 세지 않는다 */
 @RepositoryTest
 @Import({AspectSummaryQueryService.class, AspectSummaryQueryServiceTest.Config.class})
 class AspectSummaryQueryServiceTest {
 
 	static final String VERSION = "aspect-v4";
+	static final String NEXT = "aspect-test";
 	static final Instant FIRST = Instant.parse("2026-11-30T16:30:00Z");
 	static final Instant LAST = Instant.parse("2026-11-30T18:10:00Z");
 
 	@TestConfiguration
 	static class Config {
 		@Bean
-		AnalysisProperties analysisProperties() {
-			return AnalysisFixtures.properties(20, 10000, 3000);
+		AnalysisVersions analysisVersions() {
+			return AnalysisFixtures.versions(AnalysisFixtures.properties(VERSION, NEXT, null));
 		}
 	}
 
@@ -163,6 +164,33 @@ class AspectSummaryQueryServiceTest {
 	}
 
 	@Test
+	void 다음_버전_분석이_함께_있어도_지금_버전만_센다() {
+		nextVersionAnalyses();
+
+		AspectSummaryResponse summary = service.getSummary(game.getId());
+
+		assertThat(summary.analyzedReviewCount()).isEqualTo(4);
+		assertThat(summary.lastAnalyzedAt()).isEqualTo(LAST);
+		assertThat(summary.aspects()).hasSize(9);
+		assertThat(summary.aspects().get("gameplay").mentionCount()).isEqualTo(3);
+	}
+
+	@Test
+	void 설정을_다음_버전으로_바꾸면_그_버전만_그_규격의_항목_순서대로_센다() {
+		nextVersionAnalyses();
+		AspectSummaryQueryService switched = new AspectSummaryQueryService(gameRepository, analysisRepository,
+				AnalysisFixtures.versions(AnalysisFixtures.properties(NEXT, null, null)));
+
+		AspectSummaryResponse summary = switched.getSummary(game.getId());
+
+		assertThat(summary.analyzedReviewCount()).isEqualTo(2);
+		assertThat(summary.lastAnalyzedAt()).isEqualTo(LAST.plusSeconds(300));
+		assertThat(summary.aspects().keySet()).containsExactly("story", "gameplay");
+		assertThat(summary.aspects().get("story").mentionCount()).isEqualTo(2);
+		assertThat(summary.aspects().get("gameplay").mentionCount()).isZero();
+	}
+
+	@Test
 	void 없는_게임이면_GameNotFoundException() {
 		assertThatThrownBy(() -> service.getSummary(-1L)).isInstanceOf(GameNotFoundException.class);
 	}
@@ -174,6 +202,20 @@ class AspectSummaryQueryServiceTest {
 		gameRepository.save(tool);
 
 		assertThatThrownBy(() -> service.getSummary(tool.getId())).isInstanceOf(GameNotFoundException.class);
+	}
+
+	/** 다음 버전(aspect-test) 분석 2건: 박스 안 리뷰에 story=positive */
+	private void nextVersionAnalyses() {
+		for (int i = 0; i < 2; i++) {
+			Review review = review(game);
+			em.flush();
+			em.createNativeQuery("UPDATE review SET in_box = true WHERE id = :id").setParameter("id", review.getId())
+					.executeUpdate();
+			analysisRepository.save(ReviewAnalysis.success(review, "m", NEXT, Map.of("story", "positive"),
+					LAST.plusSeconds(300)));
+		}
+		em.flush();
+		em.clear();
 	}
 
 	private void success(Game target, Map<String, String> aspects, Instant analyzedAt) {

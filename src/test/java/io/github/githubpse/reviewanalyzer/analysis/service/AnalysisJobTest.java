@@ -12,6 +12,7 @@ import static org.mockito.Mockito.mockingDetails;
 
 import io.github.githubpse.reviewanalyzer.TestcontainersConfiguration;
 import io.github.githubpse.reviewanalyzer.analysis.client.OllamaClient;
+import io.github.githubpse.reviewanalyzer.analysis.config.ManualAnalysisMode;
 import io.github.githubpse.reviewanalyzer.analysis.exception.OllamaUnavailableException;
 import io.github.githubpse.reviewanalyzer.analysis.repository.ReviewAnalysisRepository;
 import io.github.githubpse.reviewanalyzer.catalog.entity.Game;
@@ -40,7 +41,9 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 @SpringBootTest(properties = {
 		"steam.collect.enabled=false",
 		"analysis.enabled=false",
-		"analysis.batch-size=2"
+		"analysis.batch-size=2",
+		// 설정·환경변수 쪽에 같은 이름을 넣어도 수동 분석은 켜지지 않아야 한다(실행 인수만 본다)
+		"analysis-manual=500"
 })
 @Import(TestcontainersConfiguration.class)
 class AnalysisJobTest {
@@ -60,6 +63,9 @@ class AnalysisJobTest {
 
 	@Autowired
 	AnalysisJob analysisJob;
+
+	@Autowired
+	ManualAnalysisMode manualMode;
 
 	@Autowired
 	ReviewAnalysisRepository analysisRepository;
@@ -102,7 +108,10 @@ class AnalysisJobTest {
 
 	@Test
 	void TOP_순위가_높은_게임의_도움이_됨_많은_리뷰부터_묶어서_분석한다() {
-		AnalysisJob.Result result = analysisJob.run("테스트", LATER, Integer.MAX_VALUE);
+		AnalysisJob.Run run = analysisJob.run("테스트", LATER, Integer.MAX_VALUE);
+		AnalysisJob.Result result = run.current();
+
+		assertThat(run.next()).isEmpty();   // 다음 버전을 설정하지 않으면 지금 버전만 돈다
 
 		assertThat(result).usingRecursiveComparison().ignoringFields("elapsed")
 				.isEqualTo(new AnalysisJob.Result(4, 0, 0, AnalysisJob.StopReason.DONE, Duration.ZERO));
@@ -148,7 +157,7 @@ class AnalysisJobTest {
 	void 박스_밖_리뷰는_분석하지_않고_남은_수에도_세지_않는다() {
 		jdbcTemplate.update("update review set in_box = false where steam_review_id = 'A-votes-50'");
 
-		AnalysisJob.Result result = analysisJob.run("테스트", LATER, Integer.MAX_VALUE);
+		AnalysisJob.Result result = analysisJob.run("테스트", LATER, Integer.MAX_VALUE).current();
 
 		assertThat(result).usingRecursiveComparison().ignoringFields("elapsed")
 				.isEqualTo(new AnalysisJob.Result(3, 0, 0, AnalysisJob.StopReason.DONE, Duration.ZERO));
@@ -160,7 +169,7 @@ class AnalysisJobTest {
 		analysisJob.run("첫 실행", LATER, Integer.MAX_VALUE);
 		requests.clear();
 
-		AnalysisJob.Result again = analysisJob.run("두번째", LATER, Integer.MAX_VALUE);
+		AnalysisJob.Result again = analysisJob.run("두번째", LATER, Integer.MAX_VALUE).current();
 
 		assertThat(again.succeeded()).isZero();
 		assertThat(requests).isEmpty();
@@ -176,8 +185,22 @@ class AnalysisJobTest {
 	}
 
 	@Test
+	void 설정으로는_수동_분석_앱이_되지_않는다() {
+		assertThat(manualMode.active()).isFalse();
+	}
+
+	@Test
+	void 수동_분석은_마감과_건수_상한_없이_남은_리뷰_0건까지_한다() {
+		AnalysisJob.Result result = analysisJob.runManual("수동 실행", AnalysisJob.NO_DEADLINE, Integer.MAX_VALUE);
+
+		assertThat(result.stopReason()).isEqualTo(AnalysisJob.StopReason.DONE);
+		assertThat(result.succeeded()).isEqualTo(4);
+		assertThat(result.remaining()).isZero();
+	}
+
+	@Test
 	void 최대_건수까지만_분석한다() {
-		AnalysisJob.Result result = analysisJob.run("시험 실행", LATER, 3);
+		AnalysisJob.Result result = analysisJob.runManual("시험 실행", LATER, 3);
 
 		assertThat(result).usingRecursiveComparison().ignoringFields("elapsed")
 				.isEqualTo(new AnalysisJob.Result(3, 0, 1, AnalysisJob.StopReason.LIMIT, Duration.ZERO));
@@ -186,7 +209,7 @@ class AnalysisJobTest {
 
 	@Test
 	void 마감이_지났으면_분석하지_않고_남겨_둔다() {
-		AnalysisJob.Result result = analysisJob.run("늦은 실행", NOW, Integer.MAX_VALUE);
+		AnalysisJob.Result result = analysisJob.run("늦은 실행", NOW, Integer.MAX_VALUE).current();
 
 		assertThat(result).usingRecursiveComparison().ignoringFields("elapsed")
 				.isEqualTo(new AnalysisJob.Result(0, 0, 4, AnalysisJob.StopReason.DEADLINE, Duration.ZERO));
@@ -198,7 +221,7 @@ class AnalysisJobTest {
 		given(ollamaClient.chat(anyString(), anyString(), any(), anyInt()))
 				.willThrow(new OllamaUnavailableException("연결 거부", null));
 
-		AnalysisJob.Result result = analysisJob.run("테스트", LATER, Integer.MAX_VALUE);
+		AnalysisJob.Result result = analysisJob.run("테스트", LATER, Integer.MAX_VALUE).current();
 
 		assertThat(result).usingRecursiveComparison().ignoringFields("elapsed")
 				.isEqualTo(new AnalysisJob.Result(0, 0, 4, AnalysisJob.StopReason.ERROR, Duration.ZERO));
@@ -213,7 +236,7 @@ class AnalysisJobTest {
 					: allStoryPositive(message.split("Review \\d+:").length - 1);
 		});
 
-		AnalysisJob.Result result = analysisJob.run("테스트", LATER, Integer.MAX_VALUE);
+		AnalysisJob.Result result = analysisJob.run("테스트", LATER, Integer.MAX_VALUE).current();
 
 		assertThat(result).usingRecursiveComparison().ignoringFields("elapsed")
 				.isEqualTo(new AnalysisJob.Result(3, 1, 0, AnalysisJob.StopReason.DONE, Duration.ZERO));

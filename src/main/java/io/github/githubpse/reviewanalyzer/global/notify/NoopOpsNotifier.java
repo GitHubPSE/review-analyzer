@@ -10,4 +10,8 @@ public class NoopOpsNotifier implements OpsNotifier {
 	@Override
 	public void failure(String message) {
 	}
+
+	@Override
+	public void manualAnalysis(String message) {
+	}
 }

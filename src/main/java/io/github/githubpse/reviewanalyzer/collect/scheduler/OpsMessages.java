@@ -17,7 +17,7 @@ import java.util.Optional;
  * 운영 알림 문구. 매일 요약과 즉시 알릴 실패 한 줄을 만든다.
  * 예외 메시지에는 내부 주소·경로가 들어갈 수 있어 넣지 않고, 예외 클래스 이름과 여기서 정한 설명만 쓴다.
  */
-final class OpsMessages {
+public final class OpsMessages {
 
 	static final String OK = "✅";
 	static final String WARN = "⚠️";
@@ -52,17 +52,24 @@ final class OpsMessages {
 		lines.add(retention.isFailed() ? "정리: 실패(" + retention.error() + ")"
 				: "정리: 삭제 " + count(retention.value()) + "건");
 		lines.add(analysis(report.analysis()));
+		nextAnalysis(report.analysis()).ifPresent(lines::add);
 		return String.join("\n", lines);
 	}
 
-	/** ❌ 한 단계라도 중단·예외, ⚠️ 게임 실패·리뷰 0건 게임·마지막 순위 사용·분석 건너뜀, 그 밖은 ✅ */
+	/**
+	 * ❌ 한 단계라도 중단·예외(다음 버전 분석의 실패율·오류 중단 포함), ⚠️ 게임 실패·리뷰 0건 게임·마지막 순위 사용·분석 건너뜀,
+	 * 그 밖은 ✅
+	 */
 	static String status(DailyReport report) {
 		DailyReport.Step<CollectJob.Result> collect = report.collect();
-		DailyReport.Step<Optional<AnalysisJob.Result>> analysis = report.analysis();
-		Optional<StopReason> stop = analysis.isFailed() ? Optional.empty()
-				: analysis.value().map(AnalysisJob.Result::stopReason);
+		DailyReport.Step<Optional<AnalysisJob.Run>> analysis = report.analysis();
+		Optional<AnalysisJob.Run> run = analysis.isFailed() ? Optional.empty() : analysis.value();
+		Optional<StopReason> stop = run.map(r -> r.current().stopReason());
+		Optional<StopReason> nextStop = run.flatMap(AnalysisJob.Run::next).flatMap(AnalysisJob.NextRun::ran)
+				.map(AnalysisJob.Result::stopReason);
 		if (collect.isFailed() || collect.value().blocked() || report.retention().isFailed() || analysis.isFailed()
-				|| stop.filter(s -> s == StopReason.FAILURE_RATE || s == StopReason.ERROR).isPresent()) {
+				|| stop.filter(OpsMessages::isStopFailure).isPresent()
+				|| nextStop.filter(OpsMessages::isStopFailure).isPresent()) {
 			return FAIL;
 		}
 		CollectJob.Result r = collect.value();
@@ -71,6 +78,10 @@ final class OpsMessages {
 			return WARN;
 		}
 		return OK;
+	}
+
+	private static boolean isStopFailure(StopReason stop) {
+		return stop == StopReason.FAILURE_RATE || stop == StopReason.ERROR;
 	}
 
 	static String blocked(Instant at) {
@@ -98,6 +109,34 @@ final class OpsMessages {
 		return failure("분석 중단", at, "Ollama 요청이 실패해 멈춤");
 	}
 
+	static String nextAnalysisFailureRate(Instant at, String version, AnalysisJob.Result result) {
+		return failure("다음 버전 분석 중단", at, version + " 최근 실패율이 기준을 넘어 멈춤 (성공 "
+				+ count(result.succeeded()) + " · 실패 " + count(result.failed()) + ")");
+	}
+
+	static String nextAnalysisOllamaError(Instant at, String version) {
+		return failure("다음 버전 분석 중단", at, version + " Ollama 요청이 실패해 멈춤");
+	}
+
+	/**
+	 * 수동 분석이 끝나거나 멈춘 결과 한 줄. 실패율·오류로 멈췄으면 ❌, 다른 분석 때문에 건너뛰었으면 ⚠️, 그 밖은 ✅.
+	 * 예: "✅ 수동 분석 다 끝남 12-27 14:05 · aspect-v5 · 성공 5,012 · 실패 8(0.2%) · 남음 0 · 소요 41h 10m"
+	 */
+	public static String manualAnalysis(Instant at, String version, AnalysisJob.Result result) {
+		if (result.stopReason() == StopReason.SKIPPED) {
+			return WARN + " 수동 분석 건너뜀 " + LogTimes.monthDayTime(at) + " · " + version + " · 다른 분석 실행 중";
+		}
+		String mark = isStopFailure(result.stopReason()) ? FAIL : OK;
+		return mark + " 수동 분석 " + result.stopReason().label() + " " + LogTimes.monthDayTime(at) + " · " + version
+				+ " · 성공 " + count(result.succeeded())
+				+ " · 실패 " + withPercent(result.failed(), result.succeeded() + result.failed())
+				+ " · 남음 " + count(result.remaining()) + " · 소요 " + hoursMinutes(result.elapsed());
+	}
+
+	public static String manualAnalysisError(Instant at, String version, Exception e) {
+		return failure("수동 분석 실패", at, version + " 예상하지 못한 오류로 중단 (" + e.getClass().getSimpleName() + ")");
+	}
+
 	static String analysisError(Instant at, Exception e) {
 		return failure("분석 실패", at, "예상하지 못한 오류로 중단 (" + e.getClass().getSimpleName() + ")");
 	}
@@ -122,20 +161,40 @@ final class OpsMessages {
 		return line.toString();
 	}
 
-	private static String analysis(DailyReport.Step<Optional<AnalysisJob.Result>> analysis) {
+	private static String analysis(DailyReport.Step<Optional<AnalysisJob.Run>> analysis) {
 		if (analysis.isFailed()) {
 			return "분석: 실패(" + analysis.error() + ")";
 		}
 		if (analysis.value().isEmpty()) {
 			return "분석: 꺼짐";
 		}
-		AnalysisJob.Result r = analysis.value().get();
+		AnalysisJob.Result r = analysis.value().get().current();
 		if (r.stopReason() == StopReason.SKIPPED) {
 			return "분석: 건너뜀(다른 분석 실행 중)";
 		}
 		return "분석: " + r.stopReason().label() + " · 성공 " + count(r.succeeded())
 				+ " · 실패 " + withPercent(r.failed(), r.succeeded() + r.failed())
 				+ " · 남음 " + count(r.remaining()) + " · 소요 " + hoursMinutes(r.elapsed());
+	}
+
+	/**
+	 * 다음 버전 줄. 다음 버전을 설정하지 않았으면(또는 분석이 꺼짐·실패·건너뜀) 비어 있다.
+	 * 예: "다음 버전 aspect-v5: 다 끝남 · 성공 1,200 · 실패 3(0.2%) · 남음 0 · 전환 가능(전체 실패율 0.3%)"
+	 */
+	private static Optional<String> nextAnalysis(DailyReport.Step<Optional<AnalysisJob.Run>> analysis) {
+		if (analysis.isFailed()) {
+			return Optional.empty();
+		}
+		return analysis.value().flatMap(AnalysisJob.Run::next).map(next -> {
+			String head = "다음 버전 " + next.version() + ": ";
+			String tail = " · 남음 " + count(next.total().pending()) + " · " + (next.switchable()
+					? "전환 가능(전체 실패율 " + String.format(Locale.ROOT, "%.1f%%", next.total().failureRate()) + ")"
+					: "전환 아직");
+			return next.ran()
+					.map(r -> head + r.stopReason().label() + " · 성공 " + count(r.succeeded())
+							+ " · 실패 " + withPercent(r.failed(), r.succeeded() + r.failed()) + tail)
+					.orElseGet(() -> head + "안 돎(" + next.notRunReason() + ")" + tail);
+		});
 	}
 
 	/** 천 단위 쉼표 */

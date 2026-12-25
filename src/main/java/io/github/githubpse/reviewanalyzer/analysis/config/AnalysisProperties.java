@@ -1,6 +1,7 @@
 package io.github.githubpse.reviewanalyzer.analysis.config;
 
 import java.time.Duration;
+import java.util.Optional;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
 /**
@@ -10,7 +11,9 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  * @param enabled        false 면 정기 분석(수집 뒤)을 실행하지 않는다
  * @param baseUrl        Ollama 주소. 운영은 앱 컨테이너에서 호스트의 Ollama 로 host.docker.internal:11434
  * @param model          Ollama 모델 이름. review_analysis.model_name 에 남는다
- * @param promptVersion  프롬프트 버전. 같은 버전으로 분석한 리뷰는 다시 분석하지 않는다. 프롬프트를 바꾸면 올린다
+ * @param promptVersion  화면(집계 API)에 보이는 프롬프트 버전. 같은 버전으로 분석한 리뷰는 다시 분석하지 않는다
+ * @param nextPromptVersion 뒤에서 미리 분석할 다음 프롬프트 버전. 비어 있으면(null) 없다. 있으면 정기 분석이
+ *                       지금 버전 다음에 이 버전을 분석하고, 화면은 바꾸지 않는다. 다 끝나면 promptVersion 을 이 값으로 바꿔 전환한다
  * @param connectTimeout Ollama 연결 제한 시간
  * @param requestTimeout 요청 1회 응답 제한 시간. 상한이 지나도 진행 중인 요청은 이 시간 안에 끝난다
  * @param numCtx         컨텍스트 길이(토큰). 요청마다 바뀌면 Ollama 가 모델을 다시 올리므로 고정한다
@@ -21,9 +24,9 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  * @param maxRunDuration 한 번 실행의 안전 상한. 남은 리뷰가 있어도 이 시간이 지나면 새 요청을 보내지 않는다.
  *                       분석은 수집 스케줄러 스레드에서 돌아서, 다음 날 01:00 을 넘기면 그날 수집이 건너뛰어진다.
  *                       최대 22시간은 수집·정리가 2시간 안에 끝난다는 가정이라 기본 16시간처럼 여유를 둔다
- * @param maxReviewsPerRun 정기 분석 한 번에 분석할 최대 리뷰 수. 넘으면 다음 날 이어서 한다(시험 실행은 manual 을 따른다)
+ * @param maxReviewsPerRun 정기 분석 한 번에 분석할 최대 리뷰 수(다음 버전과 합계). 넘으면 다음 날 이어서 한다.
+ *                       수동 분석(--analysis-manual)에는 이 값과 maxRunDuration 을 적용하지 않는다
  * @param failureStop    실행 중 실패율이 높으면 멈추는 기준(모델·프롬프트가 망가졌을 때 실패만 쌓이지 않게)
- * @param manual         시험 실행(분석만 한 번)
  * @param oldVersions    예전 프롬프트 버전 분석 삭제. 기본은 꺼짐
  */
 @ConfigurationProperties("analysis")
@@ -32,6 +35,7 @@ public record AnalysisProperties(
 		String baseUrl,
 		String model,
 		String promptVersion,
+		String nextPromptVersion,
 		Duration connectTimeout,
 		Duration requestTimeout,
 		int numCtx,
@@ -42,7 +46,6 @@ public record AnalysisProperties(
 		Duration maxRunDuration,
 		int maxReviewsPerRun,
 		FailureStop failureStop,
-		Manual manual,
 		OldVersions oldVersions) {
 
 	static final Duration MAX_RUN_DURATION_LIMIT = Duration.ofHours(22);
@@ -51,6 +54,9 @@ public record AnalysisProperties(
 		require(baseUrl != null && !baseUrl.isBlank(), "analysis.base-url 이 필요합니다");
 		require(model != null && !model.isBlank(), "analysis.model 이 필요합니다");
 		require(promptVersion != null && !promptVersion.isBlank(), "analysis.prompt-version 이 필요합니다");
+		nextPromptVersion = nextPromptVersion == null || nextPromptVersion.isBlank() ? null : nextPromptVersion.strip();
+		require(!promptVersion.equals(nextPromptVersion),
+				"analysis.next-prompt-version 는 analysis.prompt-version 과 달라야 합니다: " + nextPromptVersion);
 		require(numCtx >= 2048, "analysis.num-ctx 는 2048 이상이어야 합니다: " + numCtx);
 		require(batchSize >= 1, "analysis.batch-size 는 1 이상이어야 합니다: " + batchSize);
 		require(reviewMaxChars >= 1, "analysis.review-max-chars 는 1 이상이어야 합니다: " + reviewMaxChars);
@@ -62,8 +68,12 @@ public record AnalysisProperties(
 				"analysis.max-run-duration 는 0보다 크고 22시간 이하여야 합니다(다음 날 01:00 수집과 겹치지 않게): " + maxRunDuration);
 		require(maxReviewsPerRun >= 1, "analysis.max-reviews-per-run 는 1 이상이어야 합니다: " + maxReviewsPerRun);
 		failureStop = failureStop == null ? new FailureStop(200, 20) : failureStop;
-		manual = manual == null ? new Manual(false, 100) : manual;
 		oldVersions = oldVersions == null ? new OldVersions(false, false, 5) : oldVersions;
+	}
+
+	/** 다음 프롬프트 버전. 설정하지 않았으면 비어 있다 */
+	public Optional<String> nextVersion() {
+		return Optional.ofNullable(nextPromptVersion);
 	}
 
 	private static void require(boolean condition, String message) {
@@ -95,26 +105,15 @@ public record AnalysisProperties(
 	}
 
 	/**
-	 * 시험 실행. 운영 서버에서 처리 속도와 결과를 볼 때, 앱을 한 번 더 띄우면서 runOnStartup 을 켠다.
-	 * 기동이 끝나면 한 번만 돌고, enabled 를 보지 않고 maxReviews 건까지만 분석한다. 다른 분석이 돌고 있으면 건너뛴다.
-	 *
-	 * @param runOnStartup true 면 기동 직후 한 번 분석한다
-	 * @param maxReviews   한 번에 분석할 최대 리뷰 수
-	 */
-	public record Manual(boolean runOnStartup, int maxReviews) {
-		public Manual {
-			require(maxReviews >= 1, "analysis.manual.max-reviews 는 1 이상이어야 합니다: " + maxReviews);
-		}
-	}
-
-	/**
 	 * 예전 프롬프트 버전 분석 삭제. 현재 버전 분석이 다 끝났을 때만 지운다:
 	 * 현재 버전 미분석 0건, 성공 1건 이상, 실패율(실패 / (성공 + 실패)) maxFailureRate% 이하.
+	 * 다음 버전(nextPromptVersion)이 있으면 그 분석이 지워지지 않게 지우지 않는다.
+	 * 같은 조건이 다음 버전의 "전환 가능" 판정에도 쓰인다.
 	 * review_aspect 는 ON DELETE CASCADE 로 함께 지워진다.
 	 *
 	 * @param autoDelete      true 면 분석 실행이 끝날 때마다 조건을 보고 지운다. 기본 false
 	 * @param deleteOnStartup true 면 기동 직후 한 번 조건을 보고 지운다(수동 실행). 기본 false
-	 * @param maxFailureRate  현재 버전 실패율 상한(%). 기본 5
+	 * @param maxFailureRate  현재 버전(전환 가능 판정에서는 다음 버전) 실패율 상한(%). 기본 5
 	 */
 	public record OldVersions(boolean autoDelete, boolean deleteOnStartup, double maxFailureRate) {
 

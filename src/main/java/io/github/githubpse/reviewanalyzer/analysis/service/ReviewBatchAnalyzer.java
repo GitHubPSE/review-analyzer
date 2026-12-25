@@ -6,6 +6,7 @@ import io.github.githubpse.reviewanalyzer.analysis.dto.PendingReview;
 import io.github.githubpse.reviewanalyzer.analysis.exception.AnalysisResponseException;
 import io.github.githubpse.reviewanalyzer.analysis.exception.OllamaUnavailableException;
 import io.github.githubpse.reviewanalyzer.analysis.parser.AspectResponseParser;
+import io.github.githubpse.reviewanalyzer.analysis.prompt.AnalysisVersion;
 import io.github.githubpse.reviewanalyzer.analysis.prompt.AspectPrompt;
 import java.time.Clock;
 import java.time.Instant;
@@ -17,7 +18,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
 /**
- * 리뷰 묶음 하나를 분석해 저장한다.
+ * 리뷰 묶음 하나를 주어진 프롬프트 버전으로 분석해 저장한다. 지시문·스키마·응답 검사·저장 버전은 모두 그 버전 하나에서 나온다.
  *
  * <ul>
  *   <li>응답 형식이 어긋나면(AnalysisResponseException) 묶음을 반으로 나눠 다시 요청한다.
@@ -51,46 +52,48 @@ public class ReviewBatchAnalyzer {
 	}
 
 	/**
+	 * @param version  분석할 프롬프트 버전
 	 * @param deadline 이 시각이 지나면 새 요청을 보내지 않는다
 	 * @throws OllamaUnavailableException Ollama 에 요청할 수 없음
 	 */
-	public Outcome analyze(List<? extends PendingReview> batch, Instant deadline) {
+	public Outcome analyze(AnalysisVersion version, List<? extends PendingReview> batch, Instant deadline) {
 		Outcome outcome = new Outcome();
-		analyze(batch, deadline, outcome);
+		analyze(version, batch, deadline, outcome);
 		return outcome;
 	}
 
-	private void analyze(List<? extends PendingReview> batch, Instant deadline, Outcome outcome) {
+	private void analyze(AnalysisVersion version, List<? extends PendingReview> batch, Instant deadline,
+			Outcome outcome) {
 		if (outcome.stoppedByDeadline || !clock.instant().isBefore(deadline)) {
 			outcome.stoppedByDeadline = true;
 			return;
 		}
 		try {
-			String body = ollamaClient.chat(prompt.systemPrompt(), prompt.userMessage(batch),
-					prompt.schema(batch.size()), batch.size() * TOKENS_PER_REVIEW + TOKENS_OVERHEAD);
+			String body = ollamaClient.chat(version.systemPrompt(), prompt.userMessage(batch),
+					prompt.schema(version.spec(), batch.size()), batch.size() * TOKENS_PER_REVIEW + TOKENS_OVERHEAD);
 			outcome.requests++;
-			AspectResponseParser.Parsed parsed = parser.parse(body, batch.size());
+			AspectResponseParser.Parsed parsed = parser.parse(body, batch.size(), version.spec());
 			outcome.usage = outcome.usage.plus(parsed.usage());
 			parsed.ignoredMixed().forEach((aspect, count) -> outcome.ignoredMixed.merge(aspect, count, Integer::sum));
 			Map<Long, Map<String, String>> results = new LinkedHashMap<>();
 			for (int i = 0; i < batch.size(); i++) {
 				results.put(batch.get(i).getId(), parsed.aspects().get(i));
 			}
-			writer.saveSuccess(results);
+			writer.saveSuccess(version, results);
 			outcome.succeeded += batch.size();
 		} catch (AnalysisResponseException e) {
 			if (batch.size() == 1) {
 				long reviewId = batch.getFirst().getId();
 				log.warn("[analysis] 리뷰 분석 실패 reviewId={} 사유={}", reviewId, e.getMessage());
-				writer.saveFailed(reviewId, e.getMessage());
+				writer.saveFailed(version, reviewId, e.getMessage());
 				outcome.failed++;
 				return;
 			}
 			log.info("[analysis] 묶음 {}건 응답 형식 오류, 반으로 나눠 다시 요청 사유={}", batch.size(), e.getMessage());
 			outcome.splits++;
 			int half = batch.size() / 2;
-			analyze(batch.subList(0, half), deadline, outcome);
-			analyze(batch.subList(half, batch.size()), deadline, outcome);
+			analyze(version, batch.subList(0, half), deadline, outcome);
+			analyze(version, batch.subList(half, batch.size()), deadline, outcome);
 		}
 	}
 

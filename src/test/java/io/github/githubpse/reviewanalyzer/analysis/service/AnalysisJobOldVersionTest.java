@@ -59,7 +59,7 @@ class AnalysisJobOldVersionTest {
 		AnalysisProperties properties = AnalysisFixtures.properties(true, 20, 10000, 3000, AnalysisFixtures.MAX_RUN,
 				null, new AnalysisProperties.OldVersions(autoDelete, false, 5));
 		given(repository.findPending(anyString(), any(), anyInt())).willReturn(List.of());   // 분석할 리뷰 없음 → 바로 완료
-		return new AnalysisJob(repository, mock(ReviewBatchAnalyzer.class), new AspectPrompt(properties), cleaner,
-				properties, AnalysisJobStopTest.freeLock(), Clock.systemUTC());
+		return new AnalysisJob(repository, mock(ReviewBatchAnalyzer.class), new AspectPrompt(properties),
+				AnalysisFixtures.versions(properties), cleaner, properties, AnalysisJobStopTest.freeLock(), Clock.systemUTC());
 	}
 }

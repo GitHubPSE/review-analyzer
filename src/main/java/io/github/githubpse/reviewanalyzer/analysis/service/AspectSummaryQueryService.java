@@ -1,6 +1,5 @@
 package io.github.githubpse.reviewanalyzer.analysis.service;
 
-import io.github.githubpse.reviewanalyzer.analysis.config.AnalysisProperties;
 import io.github.githubpse.reviewanalyzer.analysis.dto.AnalyzedReviewStats;
 import io.github.githubpse.reviewanalyzer.analysis.dto.Aspect;
 import io.github.githubpse.reviewanalyzer.analysis.dto.AspectStatResponse;
@@ -8,6 +7,8 @@ import io.github.githubpse.reviewanalyzer.analysis.dto.AspectSummaryResponse;
 import io.github.githubpse.reviewanalyzer.analysis.dto.AspectValueCount;
 import io.github.githubpse.reviewanalyzer.analysis.dto.RatingAspectStat;
 import io.github.githubpse.reviewanalyzer.analysis.dto.ScaleAspectStat;
+import io.github.githubpse.reviewanalyzer.analysis.prompt.AnalysisVersion;
+import io.github.githubpse.reviewanalyzer.analysis.prompt.AnalysisVersions;
 import io.github.githubpse.reviewanalyzer.analysis.repository.ReviewAnalysisRepository;
 import io.github.githubpse.reviewanalyzer.catalog.exception.GameNotFoundException;
 import io.github.githubpse.reviewanalyzer.catalog.repository.GameRepository;
@@ -17,20 +18,23 @@ import java.util.Map;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-/** 게임별 항목 분석 집계. 개수는 DB 에서 GROUP BY 로 세고, 비율·라벨은 여기서 계산한다 */
+/**
+ * 게임별 항목 분석 집계. 개수는 DB 에서 GROUP BY 로 세고, 비율·라벨은 여기서 계산한다.
+ * 지금 버전(analysis.prompt-version)만 세고, 그 버전 규격의 항목만 화면 순서대로 준다. 다음 버전 분석은 보이지 않는다.
+ */
 @Service
 @Transactional(readOnly = true)
 public class AspectSummaryQueryService {
 
 	private final GameRepository gameRepository;
 	private final ReviewAnalysisRepository analysisRepository;
-	private final AnalysisProperties properties;
+	private final AnalysisVersions versions;
 
 	public AspectSummaryQueryService(GameRepository gameRepository, ReviewAnalysisRepository analysisRepository,
-			AnalysisProperties properties) {
+			AnalysisVersions versions) {
 		this.gameRepository = gameRepository;
 		this.analysisRepository = analysisRepository;
-		this.properties = properties;
+		this.versions = versions;
 	}
 
 	public AspectSummaryResponse getSummary(Long gameId) {
@@ -38,7 +42,8 @@ public class AspectSummaryQueryService {
 				.filter(game -> !game.isNonGame())
 				.orElseThrow(() -> new GameNotFoundException(gameId));
 
-		String version = properties.promptVersion();
+		AnalysisVersion current = versions.current();
+		String version = current.name();
 		AnalyzedReviewStats stats = analysisRepository.findStats(gameId, version);
 
 		// 항목 키 → (값 → 리뷰 수)
@@ -49,7 +54,7 @@ public class AspectSummaryQueryService {
 		}
 
 		Map<String, AspectStatResponse> aspects = new LinkedHashMap<>();
-		for (Aspect aspect : Aspect.values()) {
+		for (Aspect aspect : current.spec().aspects()) {
 			Map<String, Integer> aspectCounts = counts.getOrDefault(aspect.key(), Map.of());
 			aspects.put(aspect.key(), aspect.isRating()
 					? RatingAspectStat.of(aspectCounts, stats.count())

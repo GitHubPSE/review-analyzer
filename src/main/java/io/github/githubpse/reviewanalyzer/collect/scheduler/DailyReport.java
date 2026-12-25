@@ -13,7 +13,7 @@ import java.util.Optional;
  * @param analysis  분석이 꺼져 있으면 빈 Optional 이 값으로 들어 있다
  */
 record DailyReport(boolean manual, Instant startedAt, Step<CollectJob.Result> collect, Step<Integer> retention,
-		Step<Optional<AnalysisJob.Result>> analysis) {
+		Step<Optional<AnalysisJob.Run>> analysis) {
 
 	/** 한 단계의 결과. 예외로 끝났으면 value 는 null 이고 error 에 예외 클래스 이름이 있다 */
 	record Step<T>(T value, String error) {

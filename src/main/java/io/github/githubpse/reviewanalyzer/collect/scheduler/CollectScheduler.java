@@ -1,5 +1,6 @@
 package io.github.githubpse.reviewanalyzer.collect.scheduler;
 
+import io.github.githubpse.reviewanalyzer.analysis.config.ManualAnalysisMode;
 import io.github.githubpse.reviewanalyzer.analysis.service.AnalysisJob;
 import io.github.githubpse.reviewanalyzer.analysis.service.AnalysisRunner;
 import io.github.githubpse.reviewanalyzer.collect.config.SteamProperties;
@@ -29,6 +30,7 @@ import org.springframework.stereotype.Component;
  * 분석은 수집 잠금을 푼 뒤 분석 잠금으로 따로 막는다. steam.collect.enabled=false 면 등록되지 않는다.
  * 한 바퀴가 끝나면 운영 알림으로 요약 1통을 보내고, 사람이 손대야 하는 실패는 그 자리에서 바로 보낸다.
  * 알림이 실패해도 다음 단계는 돈다.
+ * 수동 분석 앱(--analysis-manual)에서는 정기·기동 직후 실행 모두 돌지 않는다. 정기 일정은 상시 앱에서만 돈다.
  */
 @Slf4j
 @Component
@@ -41,28 +43,34 @@ public class CollectScheduler {
 	private final SteamProperties properties;
 	private final CollectLock lock;
 	private final OpsNotifier notifier;
+	private final ManualAnalysisMode manualMode;
 	private final Clock clock;
 
 	public CollectScheduler(CollectJob collectJob, ReviewRetentionService reviewRetentionService,
 			AnalysisRunner analysisRunner, SteamProperties properties, CollectLock lock, OpsNotifier notifier,
-			Clock clock) {
+			ManualAnalysisMode manualMode, Clock clock) {
 		this.collectJob = collectJob;
 		this.reviewRetentionService = reviewRetentionService;
 		this.analysisRunner = analysisRunner;
 		this.properties = properties;
 		this.lock = lock;
 		this.notifier = notifier;
+		this.manualMode = manualMode;
 		this.clock = clock;
 	}
 
 	@Scheduled(cron = "${steam.collect.cron}", zone = "Asia/Seoul")
 	public void collect() {
+		if (manualMode.active()) {
+			log.info("[collect] 수동 분석 앱이라 정기 수집을 건너뜀(정기 일정은 상시 앱이 맡음)");
+			return;
+		}
 		run(false);
 	}
 
 	@EventListener(ApplicationReadyEvent.class)
 	public void collectOnStartup() {
-		if (!properties.collect().runOnStartup()) {
+		if (!properties.collect().runOnStartup() || manualMode.active()) {
 			return;
 		}
 		log.info("[collect] 수동 수집 시작 TOP {}", properties.collect().topGames());
@@ -89,7 +97,7 @@ public class CollectScheduler {
 			collected = runCollect();
 			cleaned = runRetention();
 		}
-		DailyReport.Step<Optional<AnalysisJob.Result>> analyzed = runAnalysis();
+		DailyReport.Step<Optional<AnalysisJob.Run>> analyzed = runAnalysis();
 		notify(notifier::dailySummary,
 				() -> OpsMessages.dailySummary(new DailyReport(manual, startedAt, collected, cleaned, analyzed)));
 	}
@@ -119,15 +127,24 @@ public class CollectScheduler {
 		}
 	}
 
-	private DailyReport.Step<Optional<AnalysisJob.Result>> runAnalysis() {
+	private DailyReport.Step<Optional<AnalysisJob.Run>> runAnalysis() {
 		try {
-			Optional<AnalysisJob.Result> result = analysisRunner.runAfterCollect();
-			result.ifPresent(r -> {
+			Optional<AnalysisJob.Run> result = analysisRunner.runAfterCollect();
+			result.ifPresent(run -> {
+				AnalysisJob.Result r = run.current();
 				if (r.stopReason() == AnalysisJob.StopReason.FAILURE_RATE) {
 					notify(notifier::failure, () -> OpsMessages.analysisFailureRate(clock.instant(), r));
 				} else if (r.stopReason() == AnalysisJob.StopReason.ERROR) {
 					notify(notifier::failure, () -> OpsMessages.analysisOllamaError(clock.instant()));
 				}
+				run.next().ifPresent(next -> next.ran().ifPresent(n -> {
+					if (n.stopReason() == AnalysisJob.StopReason.FAILURE_RATE) {
+						notify(notifier::failure,
+								() -> OpsMessages.nextAnalysisFailureRate(clock.instant(), next.version(), n));
+					} else if (n.stopReason() == AnalysisJob.StopReason.ERROR) {
+						notify(notifier::failure, () -> OpsMessages.nextAnalysisOllamaError(clock.instant(), next.version()));
+					}
+				}));
 			});
 			return DailyReport.Step.ok(result);
 		} catch (Exception e) {
