@@ -1,6 +1,19 @@
 import { describe, expect, it } from 'vitest'
-import type { AspectLabel, RatingAspectKey, RatingAspectStat } from '@/api/types'
-import { aspectLabelText, aspectLabelTone, formatPercent, presentRatingAspects, RATING_ASPECTS } from './aspects'
+import type { AspectLabel, AspectSummary, RatingAspectKey, RatingAspectStat, Review } from '@/api/types'
+import {
+  analyzedCountsText,
+  aspectLabelText,
+  aspectLabelTone,
+  aspectName,
+  canSelectAspect,
+  formatPercent,
+  highlightNames,
+  isReferenceOnly,
+  presentRatingAspects,
+  RATING_ASPECTS,
+  reviewAspectMarks,
+} from './aspects'
+import { ASPECT_TONE_CLASS } from './aspectTone'
 
 describe('aspectLabelText', () => {
   it('라벨 코드를 Steam 스토어와 같은 한국어 문구로 바꾼다', () => {
@@ -20,10 +33,20 @@ describe('aspectLabelText', () => {
 })
 
 describe('aspectLabelTone', () => {
-  it('긍정 단계는 positive, 복합은 mixed, 부정 단계는 negative, null은 none', () => {
-    expect(aspectLabelTone('MOSTLY_POSITIVE')).toBe('positive')
-    expect(aspectLabelTone('MIXED')).toBe('mixed')
-    expect(aspectLabelTone('MOSTLY_NEGATIVE')).toBe('negative')
+  it('등급 7단계를 5단계 색으로 묶고 null은 none', () => {
+    const tones: [AspectLabel | null, string, string][] = [
+      ['OVERWHELMINGLY_POSITIVE', 'strongPositive', '#1e5a8a'],
+      ['VERY_POSITIVE', 'strongPositive', '#1e5a8a'],
+      ['MOSTLY_POSITIVE', 'positive', '#c9dcee'],
+      ['MIXED', 'mixed', '#e7e7e7'],
+      ['MOSTLY_NEGATIVE', 'negative', '#f1cccc'],
+      ['VERY_NEGATIVE', 'strongNegative', '#9b3b3b'],
+      ['OVERWHELMINGLY_NEGATIVE', 'strongNegative', '#9b3b3b'],
+    ]
+    for (const [label, tone, color] of tones) {
+      expect(aspectLabelTone(label)).toBe(tone)
+      expect(ASPECT_TONE_CLASS[aspectLabelTone(label)]).toContain(`bg-[${color}]`)
+    }
     expect(aspectLabelTone(null)).toBe('none')
   })
 
@@ -136,5 +159,90 @@ describe('presentRatingAspects', () => {
   it('항목 객체가 없으면 빈 목록', () => {
     expect(presentRatingAspects(undefined)).toEqual([])
     expect(presentRatingAspects({})).toEqual([])
+  })
+})
+
+const base: RatingAspectStat = {
+  mentionCount: 40,
+  koreanMentionCount: 25,
+  mentionRate: 10,
+  positiveCount: 36,
+  negativeCount: 4,
+  mixedCount: 0,
+  positiveRate: 90,
+  label: 'VERY_POSITIVE',
+}
+
+describe('aspectName', () => {
+  it('키를 화면 이름으로 바꾼다', () => {
+    expect(aspectName('performance')).toBe('최적화')
+  })
+})
+
+describe('isReferenceOnly', () => {
+  it('API 가 REFERENCE 로 준 항목만 참고용이고 개수를 다시 비교하지 않는다', () => {
+    expect(isReferenceOnly({ ...base, confidence: 'REFERENCE' })).toBe(true)
+    expect(isReferenceOnly({ ...base, confidence: 'NORMAL' })).toBe(false)
+    expect(isReferenceOnly({ ...base, confidence: 'INSUFFICIENT', label: null })).toBe(false)
+  })
+
+  it('필드가 없는 예전 응답이면 붙이지 않는다', () => {
+    expect(isReferenceOnly(base)).toBe(false)
+  })
+})
+
+describe('canSelectAspect', () => {
+  it('언급이 있으면 리뷰 부족이거나 한국어가 0건이어도 누를 수 있다', () => {
+    expect(canSelectAspect(base)).toBe(true)
+    expect(canSelectAspect({ ...base, mentionCount: 2, koreanMentionCount: 0, label: null })).toBe(true)
+  })
+
+  it('언급이 없거나 한국어 언급 수가 없는 예전 응답이면 누를 수 없다', () => {
+    expect(canSelectAspect({ ...base, mentionCount: 0, koreanMentionCount: 0 })).toBe(false)
+    expect(canSelectAspect({ ...base, koreanMentionCount: undefined })).toBe(false)
+  })
+})
+
+describe('highlightNames', () => {
+  it('API 순서대로 이름을 주고 모르는 키는 뺀다', () => {
+    expect(highlightNames(['story', 'gameplay'])).toEqual(['스토리', '게임성'])
+    expect(highlightNames(['difficulty' as RatingAspectKey, 'value'])).toEqual(['가성비'])
+  })
+
+  it('비었거나 필드가 없는 예전 응답이면 빈 배열', () => {
+    expect(highlightNames([])).toEqual([])
+    expect(highlightNames(undefined)).toEqual([])
+  })
+})
+
+describe('analyzedCountsText', () => {
+  const summary: AspectSummary = { gameId: 1, analyzedReviewCount: 1500, lastAnalyzedAt: null, aspects: {} }
+
+  it('한국어와 영어 건수를 나눠 적는다', () => {
+    expect(analyzedCountsText({ ...summary, analyzedKoreanCount: 300, analyzedEnglishCount: 1200 })).toBe(
+      '한국어 300 · 영어 1,200건 분석',
+    )
+    expect(analyzedCountsText({ ...summary, analyzedKoreanCount: 0, analyzedEnglishCount: 4 })).toBe(
+      '한국어 0 · 영어 4건 분석',
+    )
+  })
+
+  it('필드가 없는 예전 응답이면 null', () => {
+    expect(analyzedCountsText(summary)).toBeNull()
+  })
+})
+
+describe('reviewAspectMarks', () => {
+  it('말한 항목을 화면 순서로 주고 모르는 항목과 값은 뺀다', () => {
+    const aspects = { service: 'negative', difficulty: 'hard', story: 'positive', sound: 'mixed', new: 'positive' }
+    expect(reviewAspectMarks(aspects as Review['aspects'])).toEqual([
+      { key: 'story', label: '스토리', positive: true },
+      { key: 'service', label: '운영', positive: false },
+    ])
+  })
+
+  it('빈 객체이거나 필드가 없는 예전 응답이면 빈 배열', () => {
+    expect(reviewAspectMarks({})).toEqual([])
+    expect(reviewAspectMarks(undefined)).toEqual([])
   })
 })

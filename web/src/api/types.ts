@@ -120,6 +120,15 @@ export interface GameDetail {
 /** 리뷰 목록 정렬. recent: 최신순(기본), helpful: 도움이 됨 순 */
 export type ReviewSort = 'recent' | 'helpful'
 
+/** 평가형 항목의 값 */
+export type AspectValue = 'positive' | 'negative'
+
+/** 리뷰 목록을 거르는 분석 항목. value 가 없으면 그 항목을 말한 리뷰 전부 */
+export interface ReviewAspectFilter {
+  aspect: RatingAspectKey
+  value?: AspectValue
+}
+
 /** review.dto.ReviewResponse. 박스 안(항목별 분석에 쓰는) 한국어 리뷰만 온다 */
 export interface Review {
   id: number
@@ -135,7 +144,7 @@ export interface Review {
    * 이 리뷰가 말한 분석 항목 → 값. 분석이 없거나 말한 항목이 없으면 빈 객체.
    * 웹이 API보다 먼저 배포된 동안 없을 수 있다
    */
-  aspects?: Partial<Record<RatingAspectKey, 'positive' | 'negative'>> & {
+  aspects?: Partial<Record<RatingAspectKey, AspectValue>> & {
     difficulty?: 'easy' | 'normal' | 'hard'
     length?: 'short' | 'medium' | 'long'
   }
@@ -143,7 +152,7 @@ export interface Review {
 
 /**
  * review.dto.ReviewPageResponse. 키셋(커서) 페이지네이션, 전체 개수는 주지 않는다.
- * nextCursor는 해석하지 않고 같은 정렬의 다음 요청에 그대로 넘긴다(정렬마다 커서가 다르다). null이면 마지막 페이지다
+ * nextCursor는 해석하지 않고 같은 정렬·같은 항목 조건의 다음 요청에만 그대로 넘긴다. null이면 마지막 페이지다
  */
 export interface ReviewPage {
   reviews: Review[]
