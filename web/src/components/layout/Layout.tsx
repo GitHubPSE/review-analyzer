@@ -1,5 +1,6 @@
 import { Link, Outlet, ScrollRestoration } from 'react-router'
 import { Footer } from './Footer'
+import { ScrollToTopButton } from './ScrollToTopButton'
 
 export function Layout() {
   return (
@@ -16,6 +17,7 @@ export function Layout() {
         <Outlet />
       </main>
       <Footer />
+      <ScrollToTopButton />
       <ScrollRestoration />
     </div>
   )
