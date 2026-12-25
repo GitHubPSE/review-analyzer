@@ -73,12 +73,12 @@ class ReviewRepositoryTest {
 		reviewRepository.updateBox(game.getId(), new Long[] {ko1.getId(), ko2.getId(), ko3.getId(), en.getId()});
 		em.clear();
 
-		List<Review> recent = reviewRepository.findBoxRecentFirst(game.getId(), "koreana", 1);
+		List<Review> recent = reviewRepository.findBoxRecentFirst(game.getId(), "koreana", null, null, null, 1);
 		List<Review> recentNext = reviewRepository.findBoxRecentAfter(game.getId(), "koreana",
-				recent.getLast().getWrittenAt(), recent.getLast().getId(), 5);
-		List<Review> helpful = reviewRepository.findBoxHelpfulFirst(game.getId(), "koreana", 2);
+				recent.getLast().getWrittenAt(), recent.getLast().getId(), null, null, null, 5);
+		List<Review> helpful = reviewRepository.findBoxHelpfulFirst(game.getId(), "koreana", null, null, null, 2);
 		List<Review> helpfulNext = reviewRepository.findBoxHelpfulAfter(game.getId(), "koreana",
-				helpful.getLast().getVotesUp(), helpful.getLast().getId(), 5);
+				helpful.getLast().getVotesUp(), helpful.getLast().getId(), null, null, null, 5);
 
 		// 작성 시각은 마이크로초까지 비교한다(ko-1·ko-2 동점은 id 큰 순)
 		assertThat(recent).extracting(Review::getId).containsExactly(ko2.getId());

@@ -3,8 +3,10 @@ package io.github.githubpse.reviewanalyzer.analysis.repository;
 import io.github.githubpse.reviewanalyzer.analysis.dto.AnalyzedReviewStats;
 import io.github.githubpse.reviewanalyzer.analysis.dto.AspectValueCount;
 import io.github.githubpse.reviewanalyzer.analysis.dto.PendingReview;
+import io.github.githubpse.reviewanalyzer.analysis.dto.ReviewAspectValue;
 import io.github.githubpse.reviewanalyzer.analysis.entity.AnalysisStatus;
 import io.github.githubpse.reviewanalyzer.analysis.entity.ReviewAnalysis;
+import java.util.Collection;
 import java.util.List;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
@@ -76,6 +78,16 @@ public interface ReviewAnalysisRepository extends JpaRepository<ReviewAnalysis, 
 			GROUP BY s.aspect, s.value
 			""", nativeQuery = true)
 	List<AspectValueCount> countAspectValues(@Param("gameId") Long gameId,
+			@Param("promptVersion") String promptVersion);
+
+	/** 주어진 리뷰들이 이 버전의 성공한 분석에서 말한 항목과 값. 리뷰 목록 한 페이지를 한 번에 읽는다. 빈 컬렉션은 넘기지 않는다 */
+	@Query(value = """
+			SELECT a.review_id AS reviewId, s.aspect AS aspect, s.value AS value
+			FROM review_analysis a
+			JOIN review_aspect s ON s.analysis_id = a.id
+			WHERE a.review_id IN (:reviewIds) AND a.prompt_version = :promptVersion AND a.status = 'SUCCESS'
+			""", nativeQuery = true)
+	List<ReviewAspectValue> findAspectValues(@Param("reviewIds") Collection<Long> reviewIds,
 			@Param("promptVersion") String promptVersion);
 
 	long countByPromptVersionAndStatus(String promptVersion, AnalysisStatus status);

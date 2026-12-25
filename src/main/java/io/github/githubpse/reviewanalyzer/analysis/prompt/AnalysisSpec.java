@@ -6,11 +6,11 @@ import java.util.HashSet;
 import java.util.List;
 
 /**
- * 프롬프트 버전 하나의 분석 규격. 출력 스키마, 응답 검사, 집계 API 가 Aspect 전체 대신 이 목록을 쓴다.
+ * 프롬프트 버전 하나의 분석 규격. 출력 스키마, 응답 검사, 집계 API, 리뷰 목록의 항목 조건이 Aspect 전체 대신 이 목록을 쓴다.
  * 버전마다 항목이 늘거나 줄고, AI 에게 묻는 순서와 화면에 보이는 순서가 다를 수 있어서 따로 둔다.
  *
  * @param version      프롬프트 버전(prompts/{version}.txt)
- * @param aspects      이 버전의 항목. 화면(집계 API)에 보이는 순서
+ * @param aspects      이 버전의 항목. 화면(집계 API, 리뷰 목록의 항목)에 보이는 순서
  * @param promptOrder  출력 스키마에 넣는 순서(지시문의 항목 순서와 맞춘다). aspects 와 같은 항목이어야 한다
  * @param answerFormat 답 형식
  */

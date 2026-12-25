@@ -4,6 +4,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import io.github.githubpse.reviewanalyzer.RepositoryTest;
+import io.github.githubpse.reviewanalyzer.analysis.AnalysisFixtures;
+import io.github.githubpse.reviewanalyzer.analysis.prompt.AnalysisVersions;
+import io.github.githubpse.reviewanalyzer.analysis.service.ReviewAspectQueryService;
 import io.github.githubpse.reviewanalyzer.catalog.entity.Game;
 import io.github.githubpse.reviewanalyzer.catalog.exception.GameNotFoundException;
 import io.github.githubpse.reviewanalyzer.catalog.repository.GameRepository;
@@ -23,6 +26,8 @@ import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 
 /**
@@ -30,8 +35,16 @@ import org.springframework.context.annotation.Import;
  * 같은 작성 시각(마이크로초까지)인 리뷰가 페이지 경계에 걸려도 빠지거나 겹치지 않는지 본다.
  */
 @RepositoryTest
-@Import(ReviewQueryService.class)
+@Import({ReviewQueryService.class, ReviewAspectQueryService.class, ReviewQueryServiceTest.Config.class})
 class ReviewQueryServiceTest {
+
+	@TestConfiguration
+	static class Config {
+		@Bean
+		AnalysisVersions analysisVersions() {
+			return AnalysisFixtures.versions(AnalysisFixtures.properties("aspect-v4", null, null));
+		}
+	}
 
 	@Autowired
 	ReviewQueryService service;
@@ -68,7 +81,7 @@ class ReviewQueryServiceTest {
 
 	@Test
 	void 최신순은_박스_안_한국어만_작성_시각_최신순으로_주고_같으면_id_큰_순이다() {
-		ReviewPageResponse page = service.getReviews(game.getId(), ReviewListSort.RECENT, null, 20);
+		ReviewPageResponse page = service.getReviews(game.getId(), ReviewListSort.RECENT, null, null, null, 20);
 
 		assertThat(page.reviews()).extracting(ReviewResponse::content)
 				.containsExactly("ko-e", "ko-c", "ko-b", "ko-d", "ko-a");
@@ -78,7 +91,7 @@ class ReviewQueryServiceTest {
 
 	@Test
 	void 도움이_됨_순은_박스_안_한국어만_추천_많은_순으로_주고_같으면_id_큰_순이다() {
-		ReviewPageResponse page = service.getReviews(game.getId(), ReviewListSort.HELPFUL, null, 20);
+		ReviewPageResponse page = service.getReviews(game.getId(), ReviewListSort.HELPFUL, null, null, null, 20);
 
 		assertThat(page.reviews()).extracting(ReviewResponse::content)
 				.containsExactly("ko-a", "ko-d", "ko-c", "ko-b", "ko-e");
@@ -97,8 +110,8 @@ class ReviewQueryServiceTest {
 
 	@Test
 	void 마지막_페이지가_꽉_차면_다음_커서는_없다() {
-		ReviewPageResponse first = service.getReviews(game.getId(), ReviewListSort.RECENT, null, 3);
-		ReviewPageResponse last = service.getReviews(game.getId(), ReviewListSort.RECENT, first.nextCursor(), 2);
+		ReviewPageResponse first = service.getReviews(game.getId(), ReviewListSort.RECENT, null, null, null, 3);
+		ReviewPageResponse last = service.getReviews(game.getId(), ReviewListSort.RECENT, null, null, first.nextCursor(), 2);
 
 		assertThat(first.nextCursor()).isNotNull();
 		assertThat(last.reviews()).hasSize(2);
@@ -107,14 +120,14 @@ class ReviewQueryServiceTest {
 
 	@Test
 	void 첫_페이지를_받은_뒤_박스에_새_리뷰가_들어와도_다음_페이지가_밀리지_않는다() {
-		ReviewPageResponse first = service.getReviews(game.getId(), ReviewListSort.HELPFUL, null, 2);
+		ReviewPageResponse first = service.getReviews(game.getId(), ReviewListSort.HELPFUL, null, null, null, 2);
 		Review added = reviewRepository.saveAndFlush(review("ko-new", "koreana", 50, "2026-11-04T00:00:00Z"));
 		List<Long> box = new ArrayList<>(em.createQuery("select r.id from Review r where r.inBox = true", Long.class)
 				.getResultList());
 		box.add(added.getId());
 		reviewRepository.updateBox(game.getId(), box.toArray(Long[]::new));   // 이미 본 구간에 끼어드는 리뷰
 
-		ReviewPageResponse second = service.getReviews(game.getId(), ReviewListSort.HELPFUL, first.nextCursor(), 2);
+		ReviewPageResponse second = service.getReviews(game.getId(), ReviewListSort.HELPFUL, null, null, first.nextCursor(), 2);
 
 		assertThat(first.reviews()).extracting(ReviewResponse::content).containsExactly("ko-a", "ko-d");
 		assertThat(second.reviews()).extracting(ReviewResponse::content).containsExactly("ko-c", "ko-b");
@@ -126,7 +139,7 @@ class ReviewQueryServiceTest {
 		reviewRepository.clearBox(List.of(game.getId()));
 		em.clear();
 
-		ReviewPageResponse page = service.getReviews(game.getId(), ReviewListSort.RECENT, null, 20);
+		ReviewPageResponse page = service.getReviews(game.getId(), ReviewListSort.RECENT, null, null, null, 20);
 
 		assertThat(page.reviews()).isEmpty();
 		assertThat(page.nextCursor()).isNull();
@@ -134,9 +147,9 @@ class ReviewQueryServiceTest {
 
 	@Test
 	void 정렬이_다른_커서면_InvalidCursorException() {
-		String recentCursor = service.getReviews(game.getId(), ReviewListSort.RECENT, null, 2).nextCursor();
+		String recentCursor = service.getReviews(game.getId(), ReviewListSort.RECENT, null, null, null, 2).nextCursor();
 
-		assertThatThrownBy(() -> service.getReviews(game.getId(), ReviewListSort.HELPFUL, recentCursor, 2))
+		assertThatThrownBy(() -> service.getReviews(game.getId(), ReviewListSort.HELPFUL, null, null, recentCursor, 2))
 				.isInstanceOf(InvalidCursorException.class);
 	}
 
@@ -144,19 +157,19 @@ class ReviewQueryServiceTest {
 	void 예전_v1_커서면_InvalidCursorException() {
 		String v1 = Base64.getUrlEncoder().withoutPadding().encodeToString("v1:5:42".getBytes(StandardCharsets.UTF_8));
 
-		assertThatThrownBy(() -> service.getReviews(game.getId(), ReviewListSort.HELPFUL, v1, 20))
+		assertThatThrownBy(() -> service.getReviews(game.getId(), ReviewListSort.HELPFUL, null, null, v1, 20))
 				.isInstanceOf(InvalidCursorException.class);
 	}
 
 	@Test
 	void 잘못된_커서면_InvalidCursorException() {
-		assertThatThrownBy(() -> service.getReviews(game.getId(), ReviewListSort.RECENT, "not-a-cursor", 20))
+		assertThatThrownBy(() -> service.getReviews(game.getId(), ReviewListSort.RECENT, null, null, "not-a-cursor", 20))
 				.isInstanceOf(InvalidCursorException.class);
 	}
 
 	@Test
 	void 없는_게임이면_GameNotFoundException() {
-		assertThatThrownBy(() -> service.getReviews(-1L, ReviewListSort.RECENT, null, 20))
+		assertThatThrownBy(() -> service.getReviews(-1L, ReviewListSort.RECENT, null, null, null, 20))
 				.isInstanceOf(GameNotFoundException.class);
 	}
 
@@ -166,7 +179,7 @@ class ReviewQueryServiceTest {
 		dlc.updateAppType("dlc");
 		gameRepository.saveAndFlush(dlc);
 
-		assertThatThrownBy(() -> service.getReviews(dlc.getId(), ReviewListSort.RECENT, null, 20))
+		assertThatThrownBy(() -> service.getReviews(dlc.getId(), ReviewListSort.RECENT, null, null, null, 20))
 				.isInstanceOf(GameNotFoundException.class);
 	}
 
@@ -174,7 +187,7 @@ class ReviewQueryServiceTest {
 		List<String> all = new ArrayList<>();
 		String cursor = null;
 		do {
-			ReviewPageResponse page = service.getReviews(game.getId(), sort, cursor, size);
+			ReviewPageResponse page = service.getReviews(game.getId(), sort, null, null, cursor, size);
 			page.reviews().forEach(r -> all.add(r.content()));
 			cursor = page.nextCursor();
 		} while (cursor != null);

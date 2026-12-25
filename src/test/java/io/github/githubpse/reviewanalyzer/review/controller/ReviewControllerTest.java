@@ -14,9 +14,11 @@ import io.github.githubpse.reviewanalyzer.review.dto.ReviewListSort;
 import io.github.githubpse.reviewanalyzer.review.dto.ReviewPageResponse;
 import io.github.githubpse.reviewanalyzer.review.dto.ReviewResponse;
 import io.github.githubpse.reviewanalyzer.review.exception.InvalidCursorException;
+import io.github.githubpse.reviewanalyzer.review.exception.InvalidReviewAspectException;
 import io.github.githubpse.reviewanalyzer.review.service.ReviewQueryService;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -37,7 +39,7 @@ class ReviewControllerTest {
 
 	@Test
 	void 파라미터를_생략하면_최신순_첫_페이지_20건() {
-		given(reviewQueryService.getReviews(anyLong(), any(), any(), anyInt())).willReturn(page("djE6NTo0Mg"));
+		given(reviewQueryService.getReviews(anyLong(), any(), any(), any(), any(), anyInt())).willReturn(page("djE6NTo0Mg"));
 
 		assertThat(mvc.get().uri("/api/games/1/reviews"))
 				.hasStatusOk()
@@ -45,20 +47,21 @@ class ReviewControllerTest {
 				.satisfies(json -> {
 					assertThat(json).extractingPath("$.data.nextCursor").isEqualTo("djE6NTo0Mg");
 					assertThat(json).extractingPath("$.data.reviews[0].content").isEqualTo("보스가 어렵지만 재밌어요");
+					assertThat(json).extractingPath("$.data.reviews[0].aspects.performance").isEqualTo("negative");
 					assertThat(json).extractingPath("$.data.steamReviewsUrl")
 							.isEqualTo("https://steamcommunity.com/app/1245620/reviews/");
 				});
 
-		then(reviewQueryService).should().getReviews(eq(1L), eq(ReviewListSort.RECENT), isNull(), eq(20));
+		then(reviewQueryService).should().getReviews(eq(1L), eq(ReviewListSort.RECENT), isNull(), isNull(), isNull(), eq(20));
 	}
 
 	@Test
 	void 정렬과_커서와_크기를_넘긴다() {
-		given(reviewQueryService.getReviews(anyLong(), any(), any(), anyInt())).willReturn(page(null));
+		given(reviewQueryService.getReviews(anyLong(), any(), any(), any(), any(), anyInt())).willReturn(page(null));
 
 		assertThat(mvc.get().uri("/api/games/1/reviews?sort=helpful&cursor=djE6NTo0Mg&size=10")).hasStatusOk();
 
-		then(reviewQueryService).should().getReviews(1L, ReviewListSort.HELPFUL, "djE6NTo0Mg", 10);
+		then(reviewQueryService).should().getReviews(1L, ReviewListSort.HELPFUL, null, null, "djE6NTo0Mg", 10);
 	}
 
 	@ParameterizedTest
@@ -71,8 +74,37 @@ class ReviewControllerTest {
 	}
 
 	@Test
+	void 항목_조건을_넘긴다() {
+		given(reviewQueryService.getReviews(anyLong(), any(), any(), any(), any(), anyInt())).willReturn(page(null));
+
+		assertThat(mvc.get().uri("/api/games/1/reviews?sort=helpful&aspect=performance&value=negative")).hasStatusOk();
+
+		then(reviewQueryService).should().getReviews(1L, ReviewListSort.HELPFUL, "performance", "negative", null, 20);
+	}
+
+	@Test
+	void 항목_조건이_맞지_않으면_400_INVALID_REQUEST() {
+		given(reviewQueryService.getReviews(anyLong(), any(), any(), any(), any(), anyInt()))
+				.willThrow(new InvalidReviewAspectException());
+
+		assertThat(mvc.get().uri("/api/games/1/reviews?aspect=performance&value=hard"))
+				.hasStatus(HttpStatus.BAD_REQUEST)
+				.bodyJson()
+				.extractingPath("$.code").isEqualTo("INVALID_REQUEST");
+	}
+
+	@Test
+	void 빈_값은_없는_것으로_바꾸지_않고_그대로_넘긴다() {
+		given(reviewQueryService.getReviews(anyLong(), any(), any(), any(), any(), anyInt())).willReturn(page(null));
+
+		assertThat(mvc.get().uri("/api/games/1/reviews?aspect=&value=")).hasStatusOk();
+
+		then(reviewQueryService).should().getReviews(1L, ReviewListSort.RECENT, "", "", null, 20);
+	}
+
+	@Test
 	void 잘못된_커서는_400_INVALID_CURSOR() {
-		given(reviewQueryService.getReviews(anyLong(), any(), any(), anyInt())).willThrow(new InvalidCursorException());
+		given(reviewQueryService.getReviews(anyLong(), any(), any(), any(), any(), anyInt())).willThrow(new InvalidCursorException());
 
 		assertThat(mvc.get().uri("/api/games/1/reviews?cursor=broken"))
 				.hasStatus(HttpStatus.BAD_REQUEST)
@@ -82,7 +114,7 @@ class ReviewControllerTest {
 
 	@Test
 	void 없는_게임이면_404() {
-		given(reviewQueryService.getReviews(anyLong(), any(), any(), anyInt())).willThrow(new GameNotFoundException(99L));
+		given(reviewQueryService.getReviews(anyLong(), any(), any(), any(), any(), anyInt())).willThrow(new GameNotFoundException(99L));
 
 		assertThat(mvc.get().uri("/api/games/99/reviews"))
 				.hasStatus(HttpStatus.NOT_FOUND)
@@ -92,7 +124,7 @@ class ReviewControllerTest {
 
 	private ReviewPageResponse page(String nextCursor) {
 		ReviewResponse review = new ReviewResponse(42L, true, "보스가 어렵지만 재밌어요", 12, 5,
-				Instant.parse("2026-11-01T00:00:00Z"));
+				Instant.parse("2026-11-01T00:00:00Z"), Map.of("performance", "negative"));
 		return new ReviewPageResponse(List.of(review), nextCursor, "https://steamcommunity.com/app/1245620/reviews/");
 	}
 }
