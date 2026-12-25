@@ -166,6 +166,18 @@ class CollectSchedulerTest {
 	}
 
 	@Test
+	void 고른_게임이_너무_적어_순위를_그대로_두면_즉시_알리고_요약에도_남긴다() {
+		given(collectJob.run()).willReturn(new CollectJob.Result(0, 120, 0, false, 0, 0, 0, Duration.ofMinutes(5), true,
+				Optional.of(new CollectJob.KeptRanking(3, 125)), new ReviewQualityStats()));
+
+		scheduler(false).collect();
+
+		assertThat(failures()).containsExactly(
+				"❌ 순위 유지 12-19 01:00 · 고른 게임이 3개뿐이라 순위를 바꾸지 않음 (마지막 순위 125개로 운영)");
+		assertThat(summary()).startsWith("⚠️").contains("\n⚠ 고른 게임이 너무 적어 순위를 바꾸지 않음\n");
+	}
+
+	@Test
 	void 차단으로_수집이_멈추면_즉시_알리고_요약에도_남긴다() {
 		given(collectJob.run()).willReturn(collectResult(true));
 
@@ -279,7 +291,7 @@ class CollectSchedulerTest {
 
 	private static CollectJob.Result collectResult(boolean blocked) {
 		return new CollectJob.Result(10, 1, 0, blocked, 0, 2, blocked ? 9 : 0, Duration.ofMinutes(5), true,
-				new ReviewQualityStats());
+				Optional.empty(), new ReviewQualityStats());
 	}
 
 	private static AnalysisJob.Run analysisResult(AnalysisJob.StopReason stop) {

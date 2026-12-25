@@ -44,6 +44,15 @@ class ReviewPageParserTest {
 	}
 
 	@Test
+	void 본문의_NUL_문자는_지운다() {
+		String json = """
+				{"response":{"reviews":[{"recommendationid":"1","author":{},"language":"koreana","review":"재밌\\u0000어요",
+				"timestamp_created":100,"voted_up":true,"votes_up":0}],"cursor":"*"}}""";
+
+		assertThat(parser.parse(json).reviews().get(0).content()).isEqualTo("재밌어요");
+	}
+
+	@Test
 	void 해당_언어_리뷰가_없어서_reviews_필드가_빠져도_빈_목록으로_본다() {
 		// 실제 응답(2026-11-28, appid 4262460 koreana): 리뷰 0건이면 빈 배열이 아니라 필드 자체가 없다
 		ReviewPage page = parser.parse(read("reviews_no_reviews_field.json"));

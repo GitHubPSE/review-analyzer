@@ -29,6 +29,15 @@ class AppDetailsParserTest {
 	private final AppDetailsParser parser = new AppDetailsParser(JsonMapper.builder().build());
 
 	@Test
+	void 이름과_개발사의_NUL_문자는_지운다() {
+		AppDetails details = parser.parse(1L, """
+				{"1":{"success":true,"data":{"type":"game","name":"게\\u0000임","developers":["개발\\u0000사"]}}}""");
+
+		assertThat(details.name()).isEqualTo("게임");
+		assertThat(details.developers()).containsExactly("개발사");
+	}
+
+	@Test
 	void 유료_게임의_정보와_가격을_파싱한다() {
 		AppDetails details = parser.parse(1245620, read("appdetails_1245620.json"));
 

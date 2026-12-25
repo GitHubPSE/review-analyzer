@@ -8,6 +8,7 @@ import tools.jackson.databind.json.JsonMapper;
 /**
  * Steam 응답 JsonNode 에서 값을 꺼내는 도우미.
  * required* 는 값이 없거나 타입이 다르면 SteamResponseException, optional* 은 null 을 돌려준다.
+ * 글에서는 NUL(U+0000)을 지운다. PostgreSQL 이 받지 않아, 리뷰 하나에 섞여 있어도 그 게임 저장이 통째로 취소되기 때문이다.
  */
 final class JsonFields {
 
@@ -46,12 +47,17 @@ final class JsonFields {
 		if (!node.isString()) {
 			throw missing(field, "string");
 		}
-		return node.stringValue();
+		return text(node);
 	}
 
 	static String optionalString(JsonNode parent, String field) {
 		JsonNode node = parent.path(field);
-		return node.isString() ? node.stringValue() : null;
+		return node.isString() ? text(node) : null;
+	}
+
+	/** 문자열 노드의 값(NUL 제거) */
+	static String text(JsonNode node) {
+		return node.stringValue().replace("\0", "");
 	}
 
 	static long requiredLong(JsonNode parent, String field) {

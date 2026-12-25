@@ -149,7 +149,7 @@ public class AppDetailsParser {
 			if (!value.isString()) {
 				throw new SteamResponseException(field + " 에 문자열이 아닌 값: " + value);
 			}
-			String text = value.stringValue().strip();
+			String text = JsonFields.text(value).strip();
 			if (!text.isEmpty()) {
 				result.add(text);
 			}
