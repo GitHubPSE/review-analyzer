@@ -1,4 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
+import { blockingError } from '@/api/blockingError'
 import { aspectSummaryQuery } from '@/api/queries'
 import type { AspectSummary, RatingAspectKey, RatingAspectStat } from '@/api/types'
 import { ErrorMessage } from '@/components/layout/StatusMessages'
@@ -37,6 +38,7 @@ export function AspectAnalysisSection({
   onSelect: (aspect: RatingAspectKey) => void
 }) {
   const query = useQuery(aspectSummaryQuery(gameId))
+  const error = blockingError(query)
   const analyzed = query.data !== undefined && query.data.analyzedReviewCount > 0
   const selectable = presentRatingAspects(query.data?.aspects).some((aspect) => canSelectAspect(aspect.stat))
 
@@ -52,10 +54,10 @@ export function AspectAnalysisSection({
         </CardDescription>
       </CardHeader>
       <CardContent>
-        {query.isPending ? (
+        {error ? (
+          <ErrorMessage error={error} onRetry={() => query.refetch()} />
+        ) : !query.data ? (
           <AspectSkeleton />
-        ) : query.isError ? (
-          <ErrorMessage error={query.error} onRetry={() => query.refetch()} />
         ) : (
           <AspectList summary={query.data} selected={selected} onSelect={onSelect} />
         )}

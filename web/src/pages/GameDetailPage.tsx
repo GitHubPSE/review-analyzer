@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import { useRef, useState, type ReactNode } from 'react'
 import { ArrowLeft } from 'lucide-react'
 import { Link, useParams } from 'react-router'
+import { blockingError } from '@/api/blockingError'
 import { ApiError } from '@/api/client'
 import { gameQuery } from '@/api/queries'
 import type { RatingAspectKey, ReviewAspectFilter } from '@/api/types'
@@ -42,13 +43,14 @@ function GameDetail({ gameId }: { gameId: number }) {
   const query = useQuery(gameQuery(gameId))
   const name = useScrolledPast<HTMLHeadingElement>()
 
-  if (query.isPending) return <GameDetailSkeleton />
-  if (query.isError) {
-    if (query.error instanceof ApiError && query.error.isNotFound) {
+  const error = blockingError(query)
+  if (error) {
+    if (error instanceof ApiError && error.isNotFound) {
       return <NotFoundContent message="게임을 찾을 수 없습니다." />
     }
-    return <ErrorMessage error={query.error} onRetry={() => query.refetch()} />
+    return <ErrorMessage error={error} onRetry={() => query.refetch()} />
   }
+  if (!query.data) return <GameDetailSkeleton />
 
   const game = query.data
   const title = <title>{`${game.name ? decodeHtmlEntities(game.name) : '게임 상세'} · Review Analyzer`}</title>
