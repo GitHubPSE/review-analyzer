@@ -25,7 +25,7 @@ function SupportBadge({ label, supported }: SupportBadgeProps) {
   )
 }
 
-/** 한국어 자막(인터페이스 포함)·음성 지원 여부(상세). 목록은 짧은 글자(KoreanSupportText)를 쓴다 */
+/** 한국어 자막(인터페이스 포함)·음성 지원 여부(상세). 목록과 상세 머리의 모바일은 짧은 글자(KoreanSupportText)를 쓴다 */
 export function KoreanSupportBadges({ text, voice }: { text: boolean | null; voice: boolean | null }) {
   return (
     <div className="flex flex-wrap gap-1.5">

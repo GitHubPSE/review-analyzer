@@ -7,23 +7,28 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { gameName } from '@/features/games/gameText'
 import { visibleGenres } from '@/features/games/genres'
 import { KoreanSupportBadges } from '@/features/games/KoreanSupportBadges'
+import { KoreanSupportText } from '@/features/games/KoreanSupportText'
 import { MetacriticScore } from '@/features/games/MetacriticScore'
 import { PriceTag } from '@/features/games/PriceTag'
 import { ReviewScoreBadge } from '@/features/games/ReviewScoreBadge'
 import { StoreRankBadge } from '@/features/games/StoreRankBadge'
 import { formatCount, formatLocalDate, formatRankedAt, positiveRatio } from '@/lib/format'
 import { decodeHtmlEntities } from '@/lib/text'
+import { cn } from '@/lib/utils'
 import { companyText, featureNames, publisherText } from './gameFacts'
 import { GameGallery } from './GameGallery'
+import { MobilePrice } from './MobilePrice'
 
 /**
  * 머리 칸 배치. 데스크톱(md 이상)은 이미지 · 정보와 소개 · 가격(오른쪽).
- * 모바일은 작은 이미지 옆에 정보, 그 아래 소개(2줄까지), 맨 아래 가격 줄. 머리와 스켈레톤이 같은 값을 쓴다.
+ * 모바일은 한 열로 이미지 · 정보 · 소개(2줄까지) · 가격 줄. 머리와 스켈레톤이 같은 값을 쓴다.
  */
 const HEADER_GRID =
-  "grid grid-cols-[120px_minmax(0,1fr)] gap-x-4 gap-y-3 [grid-template-areas:'image_info''desc_desc''price_price'] md:grid-cols-[240px_minmax(0,1fr)_auto] md:grid-rows-[auto_1fr] md:gap-x-6 md:[grid-template-areas:'image_info_price''image_desc_price'] lg:grid-cols-[300px_minmax(0,1fr)_auto]"
+  "grid grid-cols-[minmax(0,1fr)] gap-y-2 [grid-template-areas:'image''info''desc''price'] md:grid-cols-[240px_minmax(0,1fr)_auto] md:grid-rows-[auto_1fr] md:gap-x-6 md:gap-y-3 md:[grid-template-areas:'image_info_price''image_desc_price'] lg:grid-cols-[300px_minmax(0,1fr)_auto]"
 
-/** 상세 머리: 이미지와 스크린샷, 순위·이름·출시일·장르·개발사·플레이 방식·Steam 평가·메타크리틱·한국어 지원·소개, 가격과 상점 링크. 순위 안 게임용 */
+/** 상세 머리: 이미지와 스크린샷, 순위·이름·출시일·장르·개발사·플레이 방식·Steam 평가·메타크리틱·한국어 지원·소개, 가격과 상점 링크. 순위 안 게임용.
+ * 모바일에서 읽는 순서대로 쓰고, 데스크톱의 순서(출시일 · 정보 · 평가 · 한국어 지원)는 order 로 맞춘다.
+ * 폭에 따라 모양이 다른 것은 안 쓰는 쪽을 display:none 으로 숨겨 화면 읽기가 두 번 읽지 않는다 */
 export function GameInfo({ game, nameRef }: { game: GameDetail; nameRef?: Ref<HTMLHeadingElement> }) {
   return (
     <section className={HEADER_GRID}>
@@ -37,27 +42,29 @@ export function GameInfo({ game, nameRef }: { game: GameDetail; nameRef?: Ref<HT
         />
       </div>
 
-      <div className="flex min-w-0 flex-col items-start gap-2 [grid-area:info]">
+      <div className="flex min-w-0 flex-col items-start gap-1.5 [grid-area:info] md:gap-2">
         {game.storeRank !== null && (
           <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-muted-foreground">
             <StoreRankBadge rank={game.storeRank} paidRank={game.paidRank} />
-            {game.storeRankedAt && <span className="text-xs">{formatRankedAt(game.storeRankedAt)} 기준</span>}
+            {game.storeRankedAt && <span className="hidden text-xs md:inline">{formatRankedAt(game.storeRankedAt)} 기준</span>}
           </p>
         )}
         <div className="flex flex-wrap items-center gap-2">
-          <h1 ref={nameRef} className="font-heading text-lg font-bold tracking-tight md:text-2xl">
+          <h1 ref={nameRef} className="font-heading text-xl leading-snug font-bold tracking-tight md:text-2xl">
             {gameName(game)}
           </h1>
           {game.status === 'COLLECTING' && <Badge variant="outline">수집 중</Badge>}
           {game.comingSoon && <Badge variant="secondary">출시 예정</Badge>}
         </div>
-        <p className="text-sm">
+        <SteamRating game={game} />
+        <p className="hidden text-sm md:order-1 md:block">
           <span className="text-muted-foreground">출시일 </span>
           {game.releaseDateText ?? '-'}
         </p>
         <GameFacts game={game} />
-        <SteamRating game={game} />
-        <KoreanSupportBadges text={game.koreanTextSupported} voice={game.koreanVoiceSupported} />
+        <div className="hidden md:order-4 md:block">
+          <KoreanSupportBadges text={game.koreanTextSupported} voice={game.koreanVoiceSupported} />
+        </div>
       </div>
 
       {game.shortDescription && (
@@ -66,8 +73,11 @@ export function GameInfo({ game, nameRef }: { game: GameDetail; nameRef?: Ref<HT
         </p>
       )}
 
-      <div className="flex flex-wrap items-center justify-between gap-3 border-t pt-3 [grid-area:price] md:flex-col md:flex-nowrap md:items-end md:justify-start md:border-t-0 md:pt-0">
-        <div className="flex flex-col gap-1 md:items-end">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-t pt-2 [grid-area:price] md:flex-col md:flex-nowrap md:items-end md:justify-start md:border-t-0 md:pt-0">
+        <div className="md:hidden">
+          <MobilePrice price={game.price} free={game.free} />
+        </div>
+        <div className="hidden flex-col gap-1 md:flex md:items-end">
           <PriceTag price={game.price} free={game.free} size="lg" />
           {game.price && !game.free && (
             <p className="text-xs text-muted-foreground">
@@ -77,7 +87,10 @@ export function GameInfo({ game, nameRef }: { game: GameDetail; nameRef?: Ref<HT
         </div>
         <Button variant="outline" asChild>
           <a href={game.storeUrl} target="_blank" rel="noopener noreferrer">
-            Steam 상점에서 보기
+            {/* 모바일은 "Steam 상점"만 보이고, 화면 읽기는 전체 문구를 읽는다 */}
+            <span>
+              Steam 상점<span className="max-md:sr-only">에서 보기</span>
+            </span>
             <ExternalLink data-icon="inline-end" aria-hidden />
           </a>
         </Button>
@@ -86,7 +99,10 @@ export function GameInfo({ game, nameRef }: { game: GameDetail; nameRef?: Ref<HT
   )
 }
 
-/** 장르·개발사·배급사·플레이 방식을 작은 글씨로. 값이 없는 것은 빼고, 모두 없으면 그리지 않는다 */
+/**
+ * 장르·개발사·배급사·플레이 방식을 작은 글씨로. 값이 없는 것은 뺀다.
+ * 모바일은 출시일과 한국어 지원도 여기에 이어 쓴다(데스크톱은 따로 한 줄씩).
+ */
 function GameFacts({ game }: { game: GameDetail }) {
   const facts = [
     { term: '장르', text: visibleGenres(game.genres).join(' · ') },
@@ -94,38 +110,72 @@ function GameFacts({ game }: { game: GameDetail }) {
     { term: '배급사', text: publisherText(game.developers, game.publishers) },
     { term: '플레이', text: featureNames(game.features).join(' · ') },
   ].filter((fact) => fact.text)
-  if (facts.length === 0) return null
   return (
-    <dl className="flex max-w-full flex-wrap gap-x-3 gap-y-1 text-xs">
-      {facts.map((fact) => (
-        <div key={fact.term} className="flex min-w-0 gap-1">
-          <dt className="shrink-0 text-muted-foreground">{fact.term}</dt>
-          <dd className="min-w-0 wrap-break-word">{fact.text}</dd>
-        </div>
-      ))}
-    </dl>
+    <div
+      className={cn(
+        'flex max-w-full flex-wrap gap-x-3 gap-y-1 text-xs md:order-2',
+        // 데스크톱에서 보여 줄 것이 없으면 빈 줄 간격도 남기지 않는다
+        facts.length === 0 && 'md:hidden',
+      )}
+    >
+      <dl className="contents">
+        {game.releaseDateText && <Fact term="출시일" text={game.releaseDateText} className="md:hidden" />}
+        {facts.map((fact) => (
+          <Fact key={fact.term} term={fact.term} text={fact.text} />
+        ))}
+      </dl>
+      <div className="md:hidden">
+        <KoreanSupportText text={game.koreanTextSupported} voice={game.koreanVoiceSupported} />
+      </div>
+    </div>
   )
 }
 
-/** Steam 사용자 평가 한 줄: 등급 배지 · 메타크리틱(있을 때) · 긍정 %, 그 옆에 작은 글자로 기준과 추천·비추천 수(좁으면 덩어리 사이에서만 줄바꿈) */
+function Fact({ term, text, className }: { term: string; text: string | null; className?: string }) {
+  return (
+    <div className={cn('flex min-w-0 gap-1', className)}>
+      <dt className="shrink-0 text-muted-foreground">{term}</dt>
+      <dd className="min-w-0 wrap-break-word">{text}</dd>
+    </div>
+  )
+}
+
+/**
+ * Steam 사용자 평가 한 줄: 등급 배지 · 메타크리틱(있을 때) · 긍정 %, 그 옆에 작은 글자로 기준과 추천·비추천 수
+ * (좁으면 덩어리 사이에서만 줄바꿈). 모바일은 메타크리틱 글자를 빼고, 작은 글자는 리뷰 수만 둔다.
+ */
 function SteamRating({ game }: { game: GameDetail }) {
   const ratio = positiveRatio(game.totalPositive, game.totalNegative)
   return (
-    <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
+    <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm md:order-3">
       <span className="sr-only">Steam 사용자 평가 </span>
       <ReviewScoreBadge score={game.reviewScore} label={game.reviewScoreLabel} />
-      <MetacriticScore score={game.metacriticScore ?? null} />
+      {game.metacriticScore != null && (
+        <>
+          <span className="inline-flex md:hidden">
+            <MetacriticScore score={game.metacriticScore} showLabel={false} />
+          </span>
+          <span className="hidden md:inline-flex">
+            <MetacriticScore score={game.metacriticScore} />
+          </span>
+        </>
+      )}
       {ratio !== null && (
         <>
           <span>
             긍정 <span className="font-semibold tabular-nums">{ratio}%</span>
           </span>
-          <span className="text-xs text-muted-foreground tabular-nums">
+          <span className="hidden text-xs text-muted-foreground tabular-nums md:inline">
             <span className="whitespace-nowrap">모든 언어 기준 ·</span>{' '}
             <span className="whitespace-nowrap">추천 {formatCount(game.totalPositive ?? 0)} ·</span>{' '}
             <span className="whitespace-nowrap">비추천 {formatCount(game.totalNegative ?? 0)}</span>
           </span>
         </>
+      )}
+      {game.totalReviews !== null && game.totalReviews > 0 && (
+        <span className="text-xs text-muted-foreground tabular-nums md:hidden">
+          리뷰 {formatCount(game.totalReviews)}개
+        </span>
       )}
     </p>
   )
@@ -134,18 +184,21 @@ function SteamRating({ game }: { game: GameDetail }) {
 export function GameInfoSkeleton() {
   return (
     <div className={HEADER_GRID}>
-      <Skeleton className="aspect-[460/215] rounded-lg [grid-area:image] md:rounded-xl" />
-      <div className="space-y-3 [grid-area:info]">
+      <div className="space-y-2 [grid-area:image]">
+        <Skeleton className="aspect-[460/215] rounded-xl" />
+        <Skeleton className="h-13.5 w-full rounded-md" />
+      </div>
+      <div className="space-y-1.5 [grid-area:info] md:space-y-3">
         <Skeleton className="h-5 w-40" />
         <Skeleton className="h-7 w-2/3" />
-        <Skeleton className="h-4 w-1/2" />
         <Skeleton className="h-5 w-3/4" />
+        <Skeleton className="h-9 w-full md:h-4 md:w-1/2" />
       </div>
       <div className="space-y-2 [grid-area:desc]">
         <Skeleton className="h-4 w-full" />
         <Skeleton className="h-4 w-5/6" />
       </div>
-      <div className="flex items-center justify-between gap-3 [grid-area:price] md:flex-col md:items-end md:justify-start">
+      <div className="flex items-center justify-between gap-3 border-t pt-2 [grid-area:price] md:flex-col md:items-end md:justify-start md:border-t-0 md:pt-0">
         <Skeleton className="h-8 w-28" />
         <Skeleton className="h-9 w-40" />
       </div>

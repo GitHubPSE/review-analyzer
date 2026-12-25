@@ -44,13 +44,13 @@ export function GameGallery({
   return (
     <div className="space-y-2">
       {selectedIndex === -1 ? (
-        <GameImage src={headerImageUrl} alt="" className="rounded-lg md:rounded-xl" />
+        <GameImage src={headerImageUrl} alt="" className="rounded-xl" />
       ) : (
         <button
           ref={openerRef}
           type="button"
           onClick={() => setOpened({ shots, index: selectedIndex })}
-          className="block aspect-[460/215] w-full cursor-zoom-in overflow-hidden rounded-lg bg-muted outline-none focus-visible:ring-3 focus-visible:ring-ring md:rounded-xl"
+          className="block aspect-[460/215] w-full cursor-zoom-in overflow-hidden rounded-xl bg-muted outline-none focus-visible:ring-3 focus-visible:ring-ring"
         >
           <img
             src={shots[selectedIndex].thumbnailUrl}
