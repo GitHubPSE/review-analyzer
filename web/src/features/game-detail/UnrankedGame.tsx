@@ -24,7 +24,7 @@ export function UnrankedGame({ game }: { game: GameDetail }) {
           순위 밖 게임은 가격·평가·리뷰를 더 이상 갱신하지 않아 보여 드리지 않아요.
         </AlertDescription>
       </Alert>
-      <section className="grid gap-6 md:grid-cols-[minmax(0,460px)_1fr]">
+      <section className="grid gap-6 rounded-xl border bg-card p-4 md:p-5 md:grid-cols-[minmax(0,460px)_1fr]">
         <GameImage src={game.headerImageUrl} alt="" className="rounded-xl" />
         <div className="flex flex-col gap-3">
           <div className="flex flex-wrap items-center gap-2">

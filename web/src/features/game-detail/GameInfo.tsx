@@ -22,9 +22,10 @@ import { MobilePrice } from './MobilePrice'
 /**
  * 머리 칸 배치. 데스크톱(md 이상)은 이미지 · 정보와 소개 · 가격(오른쪽).
  * 모바일은 한 열로 이미지 · 정보 · 소개(2줄까지) · 가격 줄. 머리와 스켈레톤이 같은 값을 쓴다.
+ * 배지 색이 페이지 바탕에 묻히지 않게 흰 카드에 넣는다. 모바일은 목록 카드처럼 이미지를 카드 끝까지 붙이고 나머지만 안쪽 여백을 준다.
  */
 const HEADER_GRID =
-  "grid grid-cols-[minmax(0,1fr)] gap-y-2 [grid-template-areas:'image''info''desc''price'] md:grid-cols-[240px_minmax(0,1fr)_auto] md:grid-rows-[auto_1fr] md:gap-x-6 md:gap-y-3 md:[grid-template-areas:'image_info_price''image_desc_price'] lg:grid-cols-[300px_minmax(0,1fr)_auto]"
+  "grid grid-cols-[minmax(0,1fr)] gap-y-2 rounded-xl border bg-card pb-3 md:p-5 [grid-template-areas:'image''info''desc''price'] md:grid-cols-[240px_minmax(0,1fr)_auto] md:grid-rows-[auto_1fr] md:gap-x-6 md:gap-y-3 md:[grid-template-areas:'image_info_price''image_desc_price'] lg:grid-cols-[300px_minmax(0,1fr)_auto]"
 
 /** 상세 머리: 이미지와 스크린샷, 순위·이름·출시일·장르·개발사·플레이 방식·Steam 평가·메타크리틱·한국어 지원·소개, 가격과 상점 링크. 순위 안 게임용.
  * 모바일에서 읽는 순서대로 쓰고, 데스크톱의 순서(출시일 · 정보 · 평가 · 한국어 지원)는 order 로 맞춘다.
@@ -42,7 +43,7 @@ export function GameInfo({ game, nameRef }: { game: GameDetail; nameRef?: Ref<HT
         />
       </div>
 
-      <div className="flex min-w-0 flex-col items-start gap-1.5 [grid-area:info] md:gap-2">
+      <div className="flex min-w-0 flex-col items-start gap-1.5 px-4 [grid-area:info] md:gap-2 md:px-0">
         {game.storeRank !== null && (
           <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-muted-foreground">
             <StoreRankBadge rank={game.storeRank} paidRank={game.paidRank} />
@@ -68,12 +69,12 @@ export function GameInfo({ game, nameRef }: { game: GameDetail; nameRef?: Ref<HT
       </div>
 
       {game.shortDescription && (
-        <p className="line-clamp-2 text-sm leading-relaxed text-muted-foreground [grid-area:desc] md:line-clamp-none">
+        <p className="mx-4 line-clamp-2 text-sm leading-relaxed text-muted-foreground [grid-area:desc] md:mx-0 md:line-clamp-none">
           {decodeHtmlEntities(game.shortDescription)}
         </p>
       )}
 
-      <div className="flex flex-wrap items-center justify-between gap-3 border-t pt-2 [grid-area:price] md:flex-col md:flex-nowrap md:items-end md:justify-start md:border-t-0 md:pt-0">
+      <div className="mx-4 flex flex-wrap items-center justify-between gap-3 border-t pt-2 [grid-area:price] md:mx-0 md:flex-col md:flex-nowrap md:items-end md:justify-start md:border-t-0 md:pt-0">
         <div className="md:hidden">
           <MobilePrice price={game.price} free={game.free} />
         </div>
@@ -185,20 +186,20 @@ export function GameInfoSkeleton() {
   return (
     <div className={HEADER_GRID}>
       <div className="space-y-2 [grid-area:image]">
-        <Skeleton className="aspect-[460/215] rounded-xl" />
-        <Skeleton className="h-13.5 w-full rounded-md" />
+        <Skeleton className="aspect-[460/215] rounded-t-xl rounded-b-none md:rounded-xl" />
+        <Skeleton className="mx-4 h-13.5 rounded-md md:mx-0" />
       </div>
-      <div className="space-y-1.5 [grid-area:info] md:space-y-3">
+      <div className="space-y-1.5 px-4 [grid-area:info] md:space-y-3 md:px-0">
         <Skeleton className="h-5 w-40" />
         <Skeleton className="h-7 w-2/3" />
         <Skeleton className="h-5 w-3/4" />
         <Skeleton className="h-9 w-full md:h-4 md:w-1/2" />
       </div>
-      <div className="space-y-2 [grid-area:desc]">
+      <div className="space-y-2 px-4 [grid-area:desc] md:px-0">
         <Skeleton className="h-4 w-full" />
         <Skeleton className="h-4 w-5/6" />
       </div>
-      <div className="flex items-center justify-between gap-3 border-t pt-2 [grid-area:price] md:flex-col md:items-end md:justify-start md:border-t-0 md:pt-0">
+      <div className="mx-4 flex items-center justify-between gap-3 border-t pt-2 [grid-area:price] md:mx-0 md:flex-col md:items-end md:justify-start md:border-t-0 md:pt-0">
         <Skeleton className="h-8 w-28" />
         <Skeleton className="h-9 w-40" />
       </div>

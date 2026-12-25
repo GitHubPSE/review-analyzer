@@ -138,7 +138,7 @@ function AspectRow({
   // 모르는 라벨이면 null. 배지만 비우고 비율·막대·언급 수는 그대로 보여 준다
   const labelText = aspectLabelText(stat.label)
   const grid = rated ? (hint ? ROW_GRID_HINT : ROW_GRID) : hint ? SHORT_ROW_GRID_HINT : SHORT_ROW_GRID
-  // 연한 주황 바탕에서는 회색 글자가 4.5:1 에 못 미쳐 더 진하게 한다
+  // 고른 줄(연한 주황 바탕)은 작은 글자를 더 진하게 해 눈에 띄게 한다
   const weak = selected ? 'text-foreground/80' : 'text-muted-foreground'
   const rowClass = cn(
     grid,
@@ -157,7 +157,7 @@ function AspectRow({
             </Badge>
           )
         ) : (
-          // 흰 바탕 + 회색 글자(4.7:1). 회색 바탕 배지는 작은 글자 대비가 4.5:1 에 못 미친다
+          // 흰 바탕 + 회색 글자(5.9:1)
           <Badge variant="outline" className="bg-background text-muted-foreground">
             {labelText}
           </Badge>

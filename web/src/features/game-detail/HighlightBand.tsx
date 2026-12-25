@@ -11,7 +11,7 @@ import { NEGATIVE_CHIP_CLASS, POSITIVE_CHIP_CLASS } from '@/features/aspects/asp
  */
 export function HighlightBand({ gameId }: { gameId: number }) {
   const query = useQuery(aspectSummaryQuery(gameId))
-  if (query.isPending) return <Skeleton className="h-11 rounded-xl" />
+  if (query.isPending) return <Skeleton className="h-11 rounded-xl border bg-card" />
   if (query.isError || query.data.analyzedReviewCount === 0) return null
 
   const strengths = highlightNames(query.data.strengths)

@@ -135,8 +135,8 @@ function GameDetailSkeleton() {
     <div className="space-y-6" aria-busy="true" aria-label="불러오는 중">
       <GameInfoSkeleton />
       <div className={BODY_GRID}>
-        <Skeleton className="h-96 rounded-xl" />
-        <Skeleton className="h-96 rounded-xl" />
+        <Skeleton className="h-96 rounded-xl border bg-card" />
+        <Skeleton className="h-96 rounded-xl border bg-card" />
       </div>
     </div>
   )

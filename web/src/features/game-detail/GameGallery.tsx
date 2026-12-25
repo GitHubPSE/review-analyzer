@@ -44,13 +44,13 @@ export function GameGallery({
   return (
     <div className="space-y-2">
       {selectedIndex === -1 ? (
-        <GameImage src={headerImageUrl} alt="" className="rounded-xl" />
+        <GameImage src={headerImageUrl} alt="" className="rounded-t-xl md:rounded-xl" />
       ) : (
         <button
           ref={openerRef}
           type="button"
           onClick={() => setOpened({ shots, index: selectedIndex })}
-          className="block aspect-[460/215] w-full cursor-zoom-in overflow-hidden rounded-xl bg-muted outline-none focus-visible:ring-3 focus-visible:ring-ring"
+          className="block aspect-[460/215] w-full cursor-zoom-in overflow-hidden rounded-t-xl bg-muted outline-none focus-visible:ring-3 focus-visible:ring-ring md:rounded-xl"
         >
           <img
             src={shots[selectedIndex].thumbnailUrl}
@@ -128,7 +128,7 @@ function ThumbnailStrip({ children }: { children: ReactNode }) {
   }
 
   return (
-    <div className="relative">
+    <div className="relative mx-4 md:mx-0">
       {/* 안쪽 여백은 포커스 테두리가 잘리지 않을 자리다 */}
       <ul
         ref={listRef}

@@ -37,7 +37,7 @@ export function GameListPage() {
           <h1 className="flex flex-wrap items-center gap-x-2 font-heading text-2xl font-bold tracking-tight">
             Steam 최고 인기 순위
             {rankedDate && (
-              <span className="text-xs font-normal whitespace-nowrap tracking-normal text-muted-foreground/70">
+              <span className="text-xs font-normal whitespace-nowrap tracking-normal text-muted-foreground">
                 ({rankedDate} 기준)
               </span>
             )}

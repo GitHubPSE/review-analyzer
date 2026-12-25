@@ -11,7 +11,7 @@ export function MobilePrice({ price, free }: { price: Price | null; free: boolea
     <>
       <p className="flex items-center gap-2">
         {discounted && (
-          <span className="rounded bg-lime-600 px-1.5 py-0.5 text-sm font-semibold text-white">
+          <span className="rounded bg-lime-700 px-1.5 py-0.5 text-sm font-semibold text-white">
             -{price.discountPercent}%
           </span>
         )}
