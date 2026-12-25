@@ -64,7 +64,22 @@ class AspectPromptTest {
 		assertThat(item.path("properties").path("service").path("enum").toString()).isEqualTo("[\"p\",\"n\"]");
 		assertThat(item.path("properties").path("difficulty").path("enum").toString()).isEqualTo("[\"e\",\"n\",\"h\"]");
 		assertThat(item.path("properties").path("length").path("enum").toString()).isEqualTo("[\"s\",\"m\",\"l\"]");
-		assertThat(item.path("properties").size()).isEqualTo(10);   // i + 9개 항목
+		// i + 9개 항목. aspect-v5 의 재미(fun)와 x 는 끼어들지 않는다
+		assertThat(item.path("properties").propertyNames()).containsExactly("i", "gameplay", "story", "graphics", "sound",
+				"performance", "value", "service", "difficulty", "length");
+	}
+
+	@Test
+	void v5_스키마는_시험한_순서로_8개_항목을_모두_필수로_하고_x를_허용한다() {
+		JsonNode item = prompt.schema(AnalysisSpecs.ASPECT_V5, 3).path("properties").path("results").path("items");
+
+		assertThat(item.path("properties").propertyNames()).containsExactly("i", "story", "graphics", "sound",
+				"performance", "value", "service", "fun", "gameplay");
+		assertThat(item.path("required").toString()).isEqualTo("[\"i\",\"story\",\"graphics\",\"sound\","
+				+ "\"performance\",\"value\",\"service\",\"fun\",\"gameplay\"]");
+		assertThat(item.path("additionalProperties").asBoolean()).isFalse();
+		AnalysisSpecs.ASPECT_V5.promptOrder().forEach(aspect -> assertThat(
+				item.path("properties").path(aspect.key()).path("enum").toString()).isEqualTo("[\"x\",\"p\",\"n\"]"));
 	}
 
 	@Test

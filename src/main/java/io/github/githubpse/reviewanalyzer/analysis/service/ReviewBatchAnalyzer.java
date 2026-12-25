@@ -32,8 +32,7 @@ import org.springframework.stereotype.Component;
 @Component
 public class ReviewBatchAnalyzer {
 
-	/** 결과 1건의 출력 토큰 상한(8개 항목을 모두 언급해도 약 50토큰) */
-	private static final int TOKENS_PER_REVIEW = 64;
+	/** 묶음마다 더하는 출력 토큰 여유(바깥 괄호 등). 결과 1건의 상한은 답 형식마다 다르다 */
 	private static final int TOKENS_OVERHEAD = 32;
 
 	private final OllamaClient ollamaClient;
@@ -69,8 +68,9 @@ public class ReviewBatchAnalyzer {
 			return;
 		}
 		try {
+			int maxTokens = batch.size() * version.spec().answerFormat().tokensPerReview() + TOKENS_OVERHEAD;
 			String body = ollamaClient.chat(version.systemPrompt(), prompt.userMessage(batch),
-					prompt.schema(version.spec(), batch.size()), batch.size() * TOKENS_PER_REVIEW + TOKENS_OVERHEAD);
+					prompt.schema(version.spec(), batch.size()), maxTokens);
 			outcome.requests++;
 			AspectResponseParser.Parsed parsed = parser.parse(body, batch.size(), version.spec());
 			outcome.usage = outcome.usage.plus(parsed.usage());

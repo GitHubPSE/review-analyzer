@@ -15,14 +15,25 @@ import org.springframework.stereotype.Component;
 @Component
 public class AnalysisSpecs {
 
-	public static final AnalysisSpec ASPECT_V4 = new AnalysisSpec("aspect-v4", List.of(Aspect.values()),
-			List.of(Aspect.values()), AnalysisSpec.AnswerFormat.MENTIONED_ONLY);
+	private static final List<Aspect> V4_ASPECTS = List.of(Aspect.GAMEPLAY, Aspect.STORY, Aspect.GRAPHICS, Aspect.SOUND,
+			Aspect.PERFORMANCE, Aspect.VALUE, Aspect.SERVICE, Aspect.DIFFICULTY, Aspect.LENGTH);
+
+	public static final AnalysisSpec ASPECT_V4 = new AnalysisSpec("aspect-v4", V4_ASPECTS, V4_ASPECTS,
+			AnalysisSpec.AnswerFormat.MENTIONED_ONLY);
+
+	/** AI 순서를 바꾸면 정확도가 달라진다. 시험한 순서(지시문과 같은 순서)를 그대로 쓴다 */
+	public static final AnalysisSpec ASPECT_V5 = new AnalysisSpec("aspect-v5",
+			List.of(Aspect.FUN, Aspect.GAMEPLAY, Aspect.STORY, Aspect.GRAPHICS, Aspect.SOUND, Aspect.PERFORMANCE,
+					Aspect.VALUE, Aspect.SERVICE),
+			List.of(Aspect.STORY, Aspect.GRAPHICS, Aspect.SOUND, Aspect.PERFORMANCE, Aspect.VALUE, Aspect.SERVICE,
+					Aspect.FUN, Aspect.GAMEPLAY),
+			AnalysisSpec.AnswerFormat.ALL_ASPECTS);
 
 	private final Map<String, AnalysisSpec> specs = new LinkedHashMap<>();
 
 	@Autowired
 	public AnalysisSpecs() {
-		this(List.of(ASPECT_V4));
+		this(List.of(ASPECT_V4, ASPECT_V5));
 	}
 
 	/** 테스트에서 규격을 바꿔 넣을 때 쓴다 */

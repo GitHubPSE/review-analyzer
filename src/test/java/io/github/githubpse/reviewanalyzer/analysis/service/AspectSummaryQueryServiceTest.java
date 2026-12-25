@@ -5,7 +5,6 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import io.github.githubpse.reviewanalyzer.RepositoryTest;
 import io.github.githubpse.reviewanalyzer.analysis.AnalysisFixtures;
-import io.github.githubpse.reviewanalyzer.analysis.dto.Aspect;
 import io.github.githubpse.reviewanalyzer.analysis.dto.AspectSummaryResponse;
 import io.github.githubpse.reviewanalyzer.analysis.dto.RatingAspectStat;
 import io.github.githubpse.reviewanalyzer.analysis.dto.ScaleAspectStat;
@@ -19,7 +18,6 @@ import io.github.githubpse.reviewanalyzer.review.entity.Review;
 import io.github.githubpse.reviewanalyzer.review.repository.ReviewRepository;
 import jakarta.persistence.EntityManager;
 import java.time.Instant;
-import java.util.Arrays;
 import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -146,7 +144,8 @@ class AspectSummaryQueryServiceTest {
 		AspectSummaryResponse summary = service.getSummary(game.getId());
 
 		assertThat(summary.aspects().keySet())
-				.containsExactly(Arrays.stream(Aspect.values()).map(Aspect::key).toArray(String[]::new));
+				.containsExactly("gameplay", "story", "graphics", "sound", "performance", "value", "service", "difficulty",
+						"length");
 		assertThat(summary.aspects().get("service")).isEqualTo(new RatingAspectStat(0, 0.0, 0, 0, 0, 0.0, null));
 		assertThat(summary.aspects().get("length")).isInstanceOf(ScaleAspectStat.class);
 	}
@@ -188,6 +187,29 @@ class AspectSummaryQueryServiceTest {
 		assertThat(summary.aspects().keySet()).containsExactly("story", "gameplay");
 		assertThat(summary.aspects().get("story").mentionCount()).isEqualTo(2);
 		assertThat(summary.aspects().get("gameplay").mentionCount()).isZero();
+	}
+
+	@Test
+	void v5로_바꾸면_8개_항목을_화면_순서대로_준다() {
+		Review review = review(game);
+		em.flush();
+		em.createNativeQuery("UPDATE review SET in_box = true WHERE id = :id").setParameter("id", review.getId())
+				.executeUpdate();
+		analysisRepository.save(ReviewAnalysis.success(review, "m", "aspect-v5",
+				Map.of("fun", "positive", "service", "negative"), LAST));
+		em.flush();
+		em.clear();
+		AspectSummaryQueryService v5 = new AspectSummaryQueryService(gameRepository, analysisRepository,
+				AnalysisFixtures.versions(AnalysisFixtures.properties("aspect-v5", null, null)));
+
+		AspectSummaryResponse summary = v5.getSummary(game.getId());
+
+		assertThat(summary.analyzedReviewCount()).isEqualTo(1);
+		assertThat(summary.aspects().keySet()).containsExactly("fun", "gameplay", "story", "graphics", "sound",
+				"performance", "value", "service");
+		assertThat(summary.aspects().values()).allSatisfy(stat -> assertThat(stat).isInstanceOf(RatingAspectStat.class));
+		assertThat(((RatingAspectStat) summary.aspects().get("fun")).positiveCount()).isEqualTo(1);
+		assertThat(((RatingAspectStat) summary.aspects().get("service")).negativeCount()).isEqualTo(1);
 	}
 
 	@Test

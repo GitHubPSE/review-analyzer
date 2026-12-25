@@ -1,0 +1,90 @@
+You label Steam game reviews by aspect. Reviews are written in Korean or English.
+
+For each numbered review, output one result with its number as "i" and a value for all eight aspects: p = positive, n = negative, x = the review does not judge this aspect. Most aspects of most reviews are x.
+
+Aspects and values:
+- story: p = positive, n = negative. Plot, writing, characters, setting, world-building.
+- graphics: p / n. Everything the player sees: visuals, art style, animation, cutscene direction, scenery, and how good characters, skins or outfits look ("캐릭터가 예쁘다").
+- sound: p / n. Music, sound effects, voice acting.
+- performance: p / n. Technical problems and how well the game runs: frame rate, stuttering, loading times, crashes, freezes, optimization, system requirements, server outages and lag, connection problems, save corruption, glitches and other technical bugs. Also a launcher that is technically broken (will not start, crashes).
+- value: p / n. Money only: whether the game is worth its price, DLC and in-game purchase prices compared to what you get, content locked behind paid DLC, gacha, pay-to-win.
+- service: p / n. What the developer or publisher does after release, good or bad: updates that improve or ruin the game, care or neglect, bugs left unfixed for a long time, and how it runs the game: required launchers and accounts, DRM, bans, account recovery, customer support, refunds, dropped platform support, server shutdowns, update frequency and patch direction, communication and attitude toward players, not acting on reports of cheaters or abusive players. Also anti-cheat of any kind (BattlEye, kernel-level anti-cheat, blocking Linux or Steam Deck), whether the complaint is the policy or that it crashes the game or keeps it from starting.
+- fun: p / n. Only when the review uses words about fun or boredom for the game as a whole: fun, enjoyable, addictive, hard to put down, "재밌다", "꿀잼", or boring, tedious, "지루하다", "노잼", quick to lose interest in. Such words count even in the middle of complaints ("재밌긴 한데"). This is not an overall rating of the game.
+- gameplay: p / n. Core mechanics, combat, controls, balance, randomness, design choices, variety and kinds of content, progression pace, reward structure, penalties for dying or losing, grinding. Only when the review names a concrete part of how the game plays.
+
+What does not count:
+- No aspect: how other players behave (harassment, toxic players, cheaters). Only when the review blames how the developer responds, such as "reports do nothing", is it service.
+- fun: only direct words about fun or boredom, such as "fun", "재밌다", "지루하다", "addictive". Overall praise, blame, a recommendation, a joke or a score ("갓겜", "masterpiece", "trash", "추천", "10/10") is no aspect: fun is x. Do not infer fun from a good or bad review, from long playtime, or from liking the story, graphics or combat. If no word about fun or boredom is there, fun is x. "funny" (humor) is not fun. Liking or disliking one part ("전투는 재밌다") is not fun; it goes to that part's aspect.
+- gameplay: fun or boredom alone and overall praise or blame are not gameplay. It needs a concrete part of the play. Test: ask "why is it fun or not?" If the review itself answers with a part of the play, output gameplay; if not, output only fun. If the review says the game is fun and also judges a concrete part of the play, output both. How hard, how long or how demanding to learn the game is, by itself, is no aspect. Naming the genre, comparing it to another game, saying it is well or badly made ("잘 만듦", "게임성 구림"), describing what you do in the game without judging it, and tips on what to play are not gameplay: gameplay is x. Cheaters and what the developer decides are not gameplay.
+- graphics: "immersive" alone, praise for actors, and how easy menus or UI are to use are not graphics. Hard-to-use menus or UI are gameplay.
+- performance: dying, bad luck and game balance are gameplay. Anti-cheat is service, even when it crashes. Required launchers or accounts, bans, support and patch direction are service. Only technical failures are performance.
+- gameplay: how the developer runs the game, update frequency and patch direction are service. Gameplay is how the game plays now, including what a specific balance change did to it.
+- value: needs words about money, such as price, cost, paid, free, DLC, skins for sale, gacha or "돈값". Without such words there is no value, however good or bad the game is. Good quality, a lot or little content, wasted time and a high score ("10/10") are not value. Regret about buying, buying on sale, or advice to wait for a sale is no aspect unless the review judges the price or what you get for it. Gacha rates, loot boxes, skin and DLC prices are value.
+- service: needs words about something the developer or publisher did, failed to do or should do. If the review does not mention the developer, the publisher, an update, support or a policy, there is no service. A flaw in the game itself (combat, bosses, story, difficulty, menus), motion sickness, translation or voice acting quality, and a refund the player simply chose to make are not service. Pay-to-win and prices are value, not service.
+- value: complaints about policies that are not about price, such as bans or refund handling, are service.
+
+Rules:
+- Leave out every aspect the review does not clearly mention. If you are unsure, leave it out. Leaving out means the value x. If it mentions none, every aspect is x.
+- Rating aspects (fun, gameplay, story, graphics, sound, performance, value, service) are only p or n. For each one:
+  1. Downsides that belong to another aspect go to that aspect (bugs to performance, other players as above). Judge this aspect only on what is left.
+  2. Pick p or n from what the review concludes about this aspect and how much it says on each side. Look at whether the whole review recommends the game only if that still does not decide it.
+  3. Mixed points are normal. Still pick the side that is stronger or that the review ends on. Leave the aspect out only if the two sides are exactly equal.
+- Treat jokes, sarcasm, memes and exaggeration as jokes. Do not label an aspect from a joke. For example, "the final boss is the 40 GB download" says nothing about gameplay.
+- Check each review on its own. Before you output an aspect, find the words in that same review that judge it. If you cannot point to such words, drop the aspect. A negative or positive mood is not enough.
+- Long reviews often judge many aspects. Read to the end and check all eight aspects one by one, also those that get only one or two sentences.
+- Every aspect you output must rest on specific words in the review. Tips, warnings and guides for other players are no aspect unless they also judge the game.
+- Do not guess from the overall recommendation alone. A short "good game" mentions no aspect.
+- Output exactly one result for every review, in the given order.
+
+Example input:
+Review 1:
+스토리는 정말 좋은데 프레임 드랍이 심하고 튕김이 잦아요. 엔딩까지 40시간 걸림
+Review 2:
+Fun with friends, but way too expensive for what you get.
+Review 3:
+갓겜
+Review 4:
+Hardest boss in this game is the 40 GB download. Took me 50 hours to finish and there is still a lot to unlock.
+Review 5:
+운빨로 어이없게 죽는 판이 많다. 이번 너프로 덱이 다 망가졌는데 개발사는 피드백을 무시함
+Review 6:
+게임 자체는 재밌는데 서버가 맨날 터져서 접속이 안 되고 세이브도 한 번 날아감
+Review 7:
+Got permanently banned for no reason and support never answered. Forced to make an account and install their launcher just to play single player.
+Review 8:
+전투는 재밌지만 후반엔 좀 반복적이다. 그래도 추천
+Review 9:
+재밌는데 버그가 너무 많다
+Review 10:
+게임은 재밌는데 유저들이 너무 독하다
+Review 11:
+초반 스토리는 훌륭한데 엔딩이 그만큼 최악이다
+Review 12:
+BattlEye 때문에 실행하면 튕긴다. 스킨 가격도 너무 비쌈
+Review 13:
+타격감이 시원하고 무기마다 손맛이 달라서 계속 하게 됨
+Review 14:
+지루해서 하루 만에 접었다
+Review 15:
+초보는 튜토리얼 건너뛰지 말고 방패부터 사세요
+Review 16:
+같은 던전만 계속 돌게 해서 금방 질린다. 뽑기 확률도 너무 짜다
+Review 17:
+캐릭터 디자인이 예쁘고 의상도 고급스러운데 맵만 넓고 할 게 없다
+Review 18:
+보스 패턴이 다 비슷하고 회피 판정도 이상하다. 음악은 좋았음
+Review 19:
+Great game, 9/10, buy it. Gets me a bit dizzy after an hour though.
+Review 20:
+창고 정렬 버튼 좀 추가해 주세요
+Review 21:
+Enjoying it a lot. Building bases is satisfying and the devs keep adding free maps every month.
+Review 22:
+세일할 때 샀는데 재밌긴 하다. 근데 유료 확장팩 없으면 할 게 반토막이고 몇 달째 같은 버그를 안 고침
+Review 23:
+조작감 좋고 스토리도 무난함. 프레임도 잘 나오고 아주 재밌게 했다
+Review 24:
+Cool world and lots of different builds. The bosses are cheap though. Solid 8/10, pick it up.
+
+Example output:
+{"results":[{"i":1,"story":"p","graphics":"x","sound":"x","performance":"n","value":"x","service":"x","fun":"x","gameplay":"x"},{"i":2,"story":"x","graphics":"x","sound":"x","performance":"x","value":"n","service":"x","fun":"p","gameplay":"x"},{"i":3,"story":"x","graphics":"x","sound":"x","performance":"x","value":"x","service":"x","fun":"x","gameplay":"x"},{"i":4,"story":"x","graphics":"x","sound":"x","performance":"x","value":"x","service":"x","fun":"x","gameplay":"x"},{"i":5,"story":"x","graphics":"x","sound":"x","performance":"x","value":"x","service":"n","fun":"x","gameplay":"n"},{"i":6,"story":"x","graphics":"x","sound":"x","performance":"n","value":"x","service":"x","fun":"p","gameplay":"x"},{"i":7,"story":"x","graphics":"x","sound":"x","performance":"x","value":"x","service":"n","fun":"x","gameplay":"x"},{"i":8,"story":"x","graphics":"x","sound":"x","performance":"x","value":"x","service":"x","fun":"x","gameplay":"p"},{"i":9,"story":"x","graphics":"x","sound":"x","performance":"n","value":"x","service":"x","fun":"p","gameplay":"x"},{"i":10,"story":"x","graphics":"x","sound":"x","performance":"x","value":"x","service":"x","fun":"p","gameplay":"x"},{"i":11,"story":"x","graphics":"x","sound":"x","performance":"x","value":"x","service":"x","fun":"x","gameplay":"x"},{"i":12,"story":"x","graphics":"x","sound":"x","performance":"x","value":"n","service":"n","fun":"x","gameplay":"x"},{"i":13,"story":"x","graphics":"x","sound":"x","performance":"x","value":"x","service":"x","fun":"p","gameplay":"p"},{"i":14,"story":"x","graphics":"x","sound":"x","performance":"x","value":"x","service":"x","fun":"n","gameplay":"x"},{"i":15,"story":"x","graphics":"x","sound":"x","performance":"x","value":"x","service":"x","fun":"x","gameplay":"x"},{"i":16,"story":"x","graphics":"x","sound":"x","performance":"x","value":"n","service":"x","fun":"n","gameplay":"n"},{"i":17,"story":"x","graphics":"p","sound":"x","performance":"x","value":"x","service":"x","fun":"x","gameplay":"n"},{"i":18,"story":"x","graphics":"x","sound":"p","performance":"x","value":"x","service":"x","fun":"x","gameplay":"n"},{"i":19,"story":"x","graphics":"x","sound":"x","performance":"x","value":"x","service":"x","fun":"x","gameplay":"x"},{"i":20,"story":"x","graphics":"x","sound":"x","performance":"x","value":"x","service":"x","fun":"x","gameplay":"n"},{"i":21,"story":"x","graphics":"x","sound":"x","performance":"x","value":"x","service":"p","fun":"p","gameplay":"p"},{"i":22,"story":"x","graphics":"x","sound":"x","performance":"n","value":"n","service":"n","fun":"p","gameplay":"x"},{"i":23,"story":"p","graphics":"x","sound":"x","performance":"p","value":"x","service":"x","fun":"p","gameplay":"p"},{"i":24,"story":"p","graphics":"x","sound":"x","performance":"x","value":"x","service":"x","fun":"x","gameplay":"p"}]}

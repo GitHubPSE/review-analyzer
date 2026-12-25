@@ -4,6 +4,7 @@ import static io.github.githubpse.reviewanalyzer.analysis.AnalysisFixtures.JSON;
 import static io.github.githubpse.reviewanalyzer.analysis.AnalysisFixtures.TEST_SPEC;
 import static io.github.githubpse.reviewanalyzer.analysis.AnalysisFixtures.chatResponse;
 import static io.github.githubpse.reviewanalyzer.analysis.AnalysisFixtures.read;
+import static io.github.githubpse.reviewanalyzer.analysis.AnalysisFixtures.v5Result;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.within;
@@ -18,6 +19,7 @@ import org.junit.jupiter.api.Test;
 class AspectResponseParserTest {
 
 	static final AnalysisSpec V4 = AnalysisSpecs.ASPECT_V4;
+	static final AnalysisSpec V5 = AnalysisSpecs.ASPECT_V5;
 
 	AspectResponseParser parser = new AspectResponseParser(JSON);
 
@@ -95,6 +97,49 @@ class AspectResponseParserTest {
 				.isInstanceOf(AnalysisResponseException.class).hasMessageContaining("difficulty");
 		assertThatThrownBy(() -> parser.parse(chatResponse("{\"results\":[{\"i\":1,\"story\":\"positive\"}]}"), 1, V4))
 				.isInstanceOf(AnalysisResponseException.class).hasMessageContaining("정해지지 않은 값");
+	}
+
+	@Test
+	void v4_응답에_x나_재미가_오면_실패다() {
+		assertThatThrownBy(() -> parser.parse(chatResponse("{\"results\":[{\"i\":1,\"story\":\"x\"}]}"), 1, V4))
+				.isInstanceOf(AnalysisResponseException.class).hasMessageContaining("정해지지 않은 값");
+		assertThatThrownBy(() -> parser.parse(chatResponse("{\"results\":[{\"i\":1,\"fun\":\"p\"}]}"), 1, V4))
+				.isInstanceOf(AnalysisResponseException.class).hasMessageContaining("모르는 항목: fun");
+	}
+
+	@Test
+	void v5_응답의_x는_버리고_모두_x인_리뷰도_성공이다() {
+		String body = v5Response(v5Result(1, Map.of("fun", "p", "service", "n")), v5Result(2, Map.of()));
+
+		AspectResponseParser.Parsed parsed = parser.parse(body, 2, V5);
+
+		assertThat(parsed.aspects()).containsExactly(Map.of("fun", "positive", "service", "negative"), Map.of());
+		assertThat(parsed.ignoredMixed()).isEmpty();
+	}
+
+	@Test
+	void v5_응답에_mixed가_오면_그_항목만_버리고_센다() {
+		AspectResponseParser.Parsed parsed = parser.parse(
+				v5Response(v5Result(1, Map.of("fun", "p", "story", "m"))), 1, V5);
+
+		assertThat(parsed.aspects()).containsExactly(Map.of("fun", "positive"));
+		assertThat(parsed.ignoredMixed()).containsExactly(Map.entry("story", 1));
+	}
+
+	@Test
+	void v5_응답에_항목이_빠지거나_없는_항목이_오면_실패다() {
+		String full = v5Result(1, Map.of("fun", "p"));
+
+		assertThatThrownBy(() -> parser.parse(v5Response(full.replace(",\"gameplay\":\"x\"", "")), 1, V5))
+				.isInstanceOf(AnalysisResponseException.class).hasMessageContaining("빠진 항목: gameplay");
+		assertThatThrownBy(() -> parser.parse(v5Response(full.replace("}", ",\"difficulty\":\"h\"}")), 1, V5))
+				.isInstanceOf(AnalysisResponseException.class).hasMessageContaining("모르는 항목: difficulty");
+		assertThatThrownBy(() -> parser.parse(v5Response(full.replace("\"p\"", "\"y\"")), 1, V5))
+				.isInstanceOf(AnalysisResponseException.class).hasMessageContaining("정해지지 않은 값: fun");
+	}
+
+	private static String v5Response(String... results) {
+		return chatResponse("{\"results\":[" + String.join(",", results) + "]}");
 	}
 
 	@Test

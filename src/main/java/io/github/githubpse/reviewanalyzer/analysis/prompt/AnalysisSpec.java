@@ -1,6 +1,7 @@
 package io.github.githubpse.reviewanalyzer.analysis.prompt;
 
 import io.github.githubpse.reviewanalyzer.analysis.dto.Aspect;
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 
@@ -15,6 +16,9 @@ import java.util.List;
  */
 public record AnalysisSpec(String version, List<Aspect> aspects, List<Aspect> promptOrder, AnswerFormat answerFormat) {
 
+	/** 모든 항목을 답하는 형식에서 "언급 없음"을 뜻하는 값 */
+	public static final String NOT_MENTIONED_CODE = "x";
+
 	public AnalysisSpec {
 		aspects = List.copyOf(aspects);
 		promptOrder = List.copyOf(promptOrder);
@@ -28,9 +32,32 @@ public record AnalysisSpec(String version, List<Aspect> aspects, List<Aspect> pr
 		return aspects.contains(aspect);
 	}
 
+	/** 이 버전에서 AI 가 고를 수 있는 한 글자 값(순서 유지). 모든 항목을 답하는 형식이면 맨 앞에 x(언급 없음)가 있다 */
+	public List<String> codes(Aspect aspect) {
+		List<String> codes = new ArrayList<>();
+		if (answerFormat == AnswerFormat.ALL_ASPECTS) {
+			codes.add(NOT_MENTIONED_CODE);
+		}
+		codes.addAll(aspect.codes());
+		return List.copyOf(codes);
+	}
+
 	/** AI 가 답하는 방식 */
 	public enum AnswerFormat {
 		/** 리뷰가 언급한 항목만 답한다. 언급하지 않은 항목은 빠진다(aspect-v4) */
-		MENTIONED_ONLY
+		MENTIONED_ONLY(64),
+		/** 모든 항목을 답한다. 언급하지 않은 항목은 x 이고 저장하지 않는다. 빠진 항목이 있으면 형식 오류다(aspect-v5) */
+		ALL_ASPECTS(90);
+
+		private final int tokensPerReview;
+
+		AnswerFormat(int tokensPerReview) {
+			this.tokensPerReview = tokensPerReview;
+		}
+
+		/** 결과 1건의 출력 토큰 상한(num_predict 계산용) */
+		public int tokensPerReview() {
+			return tokensPerReview;
+		}
 	}
 }
