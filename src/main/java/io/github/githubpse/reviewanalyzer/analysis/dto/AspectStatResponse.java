@@ -4,7 +4,7 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 
 /**
- * 항목 1개의 집계. 평가형(gameplay 등 7개)은 {@link RatingAspectStat}, 난이도·분량은 {@link ScaleAspectStat} 이다.
+ * 항목 1개의 집계. 평가형(gameplay 등)은 {@link RatingAspectStat}, 난이도·분량은 {@link ScaleAspectStat} 이다.
  * mentionRate 는 분석된 리뷰 중 이 항목을 언급한 리뷰의 비율(%, 소수 1자리)이다.
  */
 public sealed interface AspectStatResponse permits RatingAspectStat, ScaleAspectStat {

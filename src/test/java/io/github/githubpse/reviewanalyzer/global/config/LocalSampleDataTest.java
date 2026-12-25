@@ -3,6 +3,10 @@ package io.github.githubpse.reviewanalyzer.global.config;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import io.github.githubpse.reviewanalyzer.TestcontainersConfiguration;
+import io.github.githubpse.reviewanalyzer.analysis.dto.Aspect;
+import io.github.githubpse.reviewanalyzer.analysis.prompt.AnalysisSpec;
+import io.github.githubpse.reviewanalyzer.analysis.prompt.AnalysisSpecs;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
@@ -16,8 +20,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
  */
 @SpringBootTest(properties = {
 		"steam.collect.enabled=false",
-		"spring.flyway.locations=classpath:db/migration,classpath:db/local-sample",
-		"spring.flyway.placeholders.analysisPromptVersion=${analysis.prompt-version}"
+		"spring.flyway.locations=classpath:db/migration,classpath:db/local-sample"
 })
 @Import(TestcontainersConfiguration.class)
 class LocalSampleDataTest {
@@ -25,6 +28,7 @@ class LocalSampleDataTest {
 	@Autowired
 	JdbcTemplate jdbc;
 
+	/** 기본 프롬프트 버전을 올리고 샘플을 안 더하면 아래 테스트가 실패한다 */
 	@Value("${analysis.prompt-version}")
 	String promptVersion;
 
@@ -83,6 +87,23 @@ class LocalSampleDataTest {
 		assertThat(count("""
 				SELECT COUNT(*) FROM review_analysis a JOIN review r ON r.id = a.review_id JOIN game g ON g.id = r.game_id
 				WHERE g.steam_app_id = 730""")).isZero();
-		assertThat(count("SELECT COUNT(*) FROM review_aspect WHERE aspect = 'gameplay'")).isEqualTo(537);
+		assertThat(count("SELECT COUNT(*) FROM review_aspect WHERE aspect = 'gameplay'")).isEqualTo(537 * 2);
+	}
+
+	@Test
+	void 샘플의_버전별_항목은_그_버전_규격과_같다() {
+		assertThat(sampleAspects("aspect-v4")).containsExactlyInAnyOrderElementsOf(keys(AnalysisSpecs.ASPECT_V4));
+		assertThat(sampleAspects("aspect-v5")).containsExactlyInAnyOrderElementsOf(keys(AnalysisSpecs.ASPECT_V5));
+	}
+
+	private List<String> sampleAspects(String version) {
+		return jdbc.queryForList("""
+				SELECT DISTINCT s.aspect FROM review_aspect s JOIN review_analysis a ON a.id = s.analysis_id
+				WHERE a.prompt_version = ?
+				""", String.class, version);
+	}
+
+	private static List<String> keys(AnalysisSpec spec) {
+		return spec.aspects().stream().map(Aspect::key).toList();
 	}
 }

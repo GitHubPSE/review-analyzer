@@ -36,6 +36,16 @@ class AnalysisVersionsTest {
 	}
 
 	@Test
+	void 실제_규격으로_지금_버전_v4와_다음_버전_v5를_함께_읽는다() {
+		AnalysisVersions versions = new AnalysisVersions(properties("aspect-v4", "aspect-v5", null), new AnalysisSpecs());
+
+		assertThat(versions.current().spec()).isEqualTo(AnalysisSpecs.ASPECT_V4);
+		AnalysisVersion next = versions.next().orElseThrow();
+		assertThat(next.spec()).isEqualTo(AnalysisSpecs.ASPECT_V5);
+		assertThat(next.systemPrompt()).contains("a value for all eight aspects", "- fun: p / n.");
+	}
+
+	@Test
 	void 두_버전이_같으면_기동에_실패한다() {
 		assertThatIllegalArgumentException().isThrownBy(() -> properties("aspect-v4", "aspect-v4", null))
 				.withMessageContaining("analysis.next-prompt-version");
@@ -46,7 +56,7 @@ class AnalysisVersionsTest {
 		assertThatIllegalStateException()
 				.isThrownBy(() -> new AnalysisVersions(properties("aspect-v4", "aspect-v9", null), specs()))
 				.withMessageContaining("analysis.next-prompt-version").withMessageContaining("aspect-v9");
-		// 실제 규격 목록에는 aspect-v4 만 있다
+		// 실제 규격 목록에는 테스트 버전이 없다
 		assertThatIllegalStateException()
 				.isThrownBy(() -> new AnalysisVersions(properties("aspect-test", null, null), new AnalysisSpecs()))
 				.withMessageContaining("analysis.prompt-version");

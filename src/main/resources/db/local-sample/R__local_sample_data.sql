@@ -288,7 +288,9 @@ JOIN (VALUES
      5000, 0, 240)
 ) AS v(app_id, review_id, language, positive, content, playtime, votes_up, days_ago) ON g.steam_app_id = v.app_id;
 
--- LLM 항목 분석(지어낸 값). 프롬프트 버전은 Flyway placeholder 로 analysis.prompt-version 과 맞춘다(application.yml).
+-- LLM 항목 분석(지어낸 값). 운영의 전환 직전처럼 aspect-v4 와 aspect-v5 결과를 함께 넣는다.
+-- analysis.prompt-version 을 aspect-v5 로 띄우면 v5 항목 8개가 보인다. 새 버전을 만들면 여기에도 더한다.
+--   두 버전 공통 7개 항목은 값이 같고, 난이도·분량은 v4 에만, 재미는 v5 에만 있다
 -- 리뷰를 지우면 CASCADE 로 함께 지워지므로 위 DELETE 로 정리된다.
 --   ELDEN RING(28건): 등급이 여러 단계로 나오고, 일부 항목은 리뷰 부족
 --   Baldur's Gate 3(515건): 게임플레이는 언급 500건 이상이라 '압도적으로 긍정적'(가장 긴 라벨 확인용),
@@ -304,16 +306,18 @@ FROM game g CROSS JOIN generate_series(1, 500) AS n
 WHERE g.steam_app_id = 1086940;
 
 INSERT INTO review_analysis (review_id, model_name, prompt_version, status, analyzed_at)
-SELECT r.id, 'sample', '${analysisPromptVersion}', 'SUCCESS', now() - interval '6 hours'
+SELECT r.id, 'sample', v.version, 'SUCCESS', now() - interval '6 hours'
 FROM review r JOIN game g ON g.id = r.game_id
+CROSS JOIN (VALUES ('aspect-v4'), ('aspect-v5')) AS v(version)
 WHERE g.steam_app_id IN (1245620, 1086940, 413150);
 
 WITH ranked AS (
-    SELECT a.id, g.steam_app_id AS app_id, row_number() OVER (PARTITION BY g.id ORDER BY r.steam_review_id) AS rn
+    SELECT a.id, a.prompt_version AS version, g.steam_app_id AS app_id,
+           row_number() OVER (PARTITION BY g.id, a.prompt_version ORDER BY r.steam_review_id) AS rn
     FROM review_analysis a
     JOIN review r ON r.id = a.review_id
     JOIN game g ON g.id = r.game_id
-    WHERE g.steam_app_id IN (1245620, 1086940, 413150) AND a.prompt_version = '${analysisPromptVersion}'
+    WHERE g.steam_app_id IN (1245620, 1086940, 413150)
       AND r.steam_review_id NOT LIKE 'sample-bg-gen-%'
 )
 INSERT INTO review_aspect (analysis_id, aspect, value)
@@ -332,9 +336,11 @@ SELECT id, aspect, value FROM (
     UNION ALL SELECT id, 'sound', 'positive'
       FROM ranked WHERE app_id = 1245620 AND rn <= 3
     UNION ALL SELECT id, 'difficulty', CASE WHEN rn <= 11 THEN 'hard' WHEN rn <= 13 THEN 'normal' ELSE 'easy' END
-      FROM ranked WHERE app_id = 1245620 AND rn <= 14                       -- 어려움 78.6%
+      FROM ranked WHERE version = 'aspect-v4' AND app_id = 1245620 AND rn <= 14                       -- 어려움 78.6%
     UNION ALL SELECT id, 'length', CASE WHEN rn <= 8 THEN 'long' ELSE 'medium' END
-      FROM ranked WHERE app_id = 1245620 AND rn BETWEEN 1 AND 10            -- 김 80%
+      FROM ranked WHERE version = 'aspect-v4' AND app_id = 1245620 AND rn BETWEEN 1 AND 10            -- 김 80%
+    UNION ALL SELECT id, 'fun', CASE WHEN rn <= 15 THEN 'positive' ELSE 'negative' END
+      FROM ranked WHERE version = 'aspect-v5' AND app_id = 1245620 AND rn <= 20                       -- 75% → 대체로 긍정적
     -- Baldur's Gate 3
     UNION ALL SELECT id, 'gameplay', CASE WHEN rn <= 11 THEN 'positive' ELSE 'negative' END
       FROM ranked WHERE app_id = 1086940 AND rn <= 12
@@ -345,15 +351,19 @@ SELECT id, aspect, value FROM (
     UNION ALL SELECT id, 'service', 'negative'
       FROM ranked WHERE app_id = 1086940 AND rn <= 2
     UNION ALL SELECT id, 'difficulty', CASE WHEN rn <= 5 THEN 'easy' ELSE 'normal' END
-      FROM ranked WHERE app_id = 1086940 AND rn <= 10                       -- 5:5 동점 → 리뷰 부족
+      FROM ranked WHERE version = 'aspect-v4' AND app_id = 1086940 AND rn <= 10                       -- 5:5 동점 → 리뷰 부족
     UNION ALL SELECT id, 'length', 'long'
-      FROM ranked WHERE app_id = 1086940 AND rn <= 10                       -- 김 100%
+      FROM ranked WHERE version = 'aspect-v4' AND app_id = 1086940 AND rn <= 10                       -- 김 100%
     UNION ALL SELECT a.id, 'gameplay', 'positive'                           -- 위 11/12 와 합쳐 511/512 = 99.8% → 압도적으로 긍정적
       FROM review_analysis a JOIN review r ON r.id = a.review_id
-      WHERE r.steam_review_id LIKE 'sample-bg-gen-%' AND a.prompt_version = '${analysisPromptVersion}'
+      WHERE r.steam_review_id LIKE 'sample-bg-gen-%'
+    UNION ALL SELECT id, 'fun', CASE WHEN rn <= 11 THEN 'positive' ELSE 'negative' END
+      FROM ranked WHERE version = 'aspect-v5' AND app_id = 1086940 AND rn <= 12                       -- 91.7% → 긍정적
     -- Stardew Valley
     UNION ALL SELECT id, 'gameplay', 'positive'
       FROM ranked WHERE app_id = 413150 AND rn <= 3
+    UNION ALL SELECT id, 'fun', 'positive'
+      FROM ranked WHERE version = 'aspect-v5' AND app_id = 413150 AND rn <= 2                         -- 2건 → 리뷰 부족
 ) AS aspects;
 
 -- 샘플 리뷰는 모두 박스 안으로 둔다(운영에서는 수집이 게임마다 박스를 계산한다). 도움이 됨 순 칸 후보로 표시한다

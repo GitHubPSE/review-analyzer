@@ -22,8 +22,11 @@ import tools.jackson.databind.json.JsonMapper;
  * <p>하나라도 어긋나면 묶음 전체를 실패로 본다(AnalysisResponseException). 어느 리뷰가 문제인지
  * 알 수 없으므로, 묶음을 반으로 나눠 다시 요청하는 쪽(ReviewBatchAnalyzer)에 맡긴다.
  *
- * <p>예외: 평가형 항목에 예전 값 mixed(m)가 오면 그 항목만 버리고 나머지는 저장한다. 스키마가 p/n 만 허용하므로
+ * <p>예외: 평가형 항목에 예전 값 mixed(m)가 오면 그 항목만 버리고 나머지는 저장한다. 스키마에 m 이 없으므로
  * 스키마 강제가 어긋났을 때만 생긴다. "장단점이 비슷하면 넣지 않는다"는 규칙과 같은 결과라 실패로 보지 않는다.
+ *
+ * <p>모든 항목을 답하는 형식이면 x(언급 없음)는 저장하지 않고, 빠진 항목이 있으면 형식 오류로 본다.
+ * 빠진 것을 "언급 없음"으로 넘기면 모델이나 스키마 강제가 고장 나도 모르고 지나간다.
  */
 @Component
 public class AspectResponseParser {
@@ -81,6 +84,13 @@ public class AspectResponseParser {
 	}
 
 	private Map<String, String> aspects(JsonNode result, AnalysisSpec spec, Map<String, Integer> ignoredMixed) {
+		boolean allAspects = spec.answerFormat() == AnalysisSpec.AnswerFormat.ALL_ASPECTS;
+		if (allAspects) {
+			List<String> missing = spec.promptOrder().stream().map(Aspect::key).filter(key -> !result.has(key)).toList();
+			if (!missing.isEmpty()) {
+				throw new AnalysisResponseException("빠진 항목: " + String.join(", ", missing));
+			}
+		}
 		Map<String, String> aspects = new HashMap<>();
 		for (Map.Entry<String, JsonNode> field : result.properties()) {
 			if (field.getKey().equals("i")) {
@@ -89,6 +99,9 @@ public class AspectResponseParser {
 			Aspect aspect = Aspect.fromKey(field.getKey()).filter(spec::contains)
 					.orElseThrow(() -> new AnalysisResponseException("모르는 항목: " + field.getKey()));
 			String code = field.getValue().isString() ? field.getValue().asString() : "";
+			if (allAspects && AnalysisSpec.NOT_MENTIONED_CODE.equals(code)) {
+				continue;
+			}
 			if (aspect.isRating() && MIXED_CODE.equals(code)) {
 				ignoredMixed.merge(aspect.key(), 1, Integer::sum);
 				continue;

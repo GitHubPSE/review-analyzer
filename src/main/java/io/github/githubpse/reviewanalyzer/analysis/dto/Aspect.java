@@ -10,10 +10,12 @@ import java.util.Optional;
  * 분석 항목. LLM 은 항목 키와 한 글자 값만 출력하고, 저장할 때 원래 값으로 바꾼다.
  * 평가형은 p/n(positive/negative), 난이도는 e/n/h(easy/normal/hard), 분량은 s/m/l(short/medium/long)이다.
  * 평가형의 mixed(m)는 aspect-v4 부터 없다. 장단점이 비슷하면 그 항목을 출력하지 않는다.
- * 언급하지 않은 항목은 출력하지 않고 저장하지도 않는다(not_mentioned 행이 없다).
+ * 언급하지 않은 항목은 저장하지 않는다(not_mentioned 행이 없다).
+ * 버전마다 쓰는 항목이 다르다(재미는 aspect-v5 부터, 난이도·분량은 aspect-v4 까지). 전체 대신 그 버전 규격의 목록을 쓴다.
  */
 public enum Aspect {
 
+	FUN("fun", Kind.RATING),
 	GAMEPLAY("gameplay", Kind.RATING),
 	STORY("story", Kind.RATING),
 	GRAPHICS("graphics", Kind.RATING),

@@ -7,6 +7,8 @@ import static io.github.githubpse.reviewanalyzer.analysis.AnalysisFixtures.prope
 import static io.github.githubpse.reviewanalyzer.analysis.AnalysisFixtures.review;
 import static io.github.githubpse.reviewanalyzer.analysis.AnalysisFixtures.testVersion;
 import static io.github.githubpse.reviewanalyzer.analysis.AnalysisFixtures.v4;
+import static io.github.githubpse.reviewanalyzer.analysis.AnalysisFixtures.v5;
+import static io.github.githubpse.reviewanalyzer.analysis.AnalysisFixtures.v5Result;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
@@ -33,6 +35,8 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 import org.junit.jupiter.api.Test;
 
 class ReviewBatchAnalyzerTest {
@@ -92,6 +96,27 @@ class ReviewBatchAnalyzerTest {
 		assertThat(outcome.splits()).isEqualTo(1);
 		then(writer).should(times(2)).saveSuccess(any(), any());
 		then(writer).should(never()).saveFailed(any(), anyLong(), anyString());
+	}
+
+	@Test
+	void v5는_출력_상한을_리뷰당_90으로_하고_빠진_항목이_있으면_나눠_다시_요청한다() {
+		AnalysisVersion v5 = v5();
+		given(ollamaClient.chat(anyString(), anyString(), any(), anyInt())).willAnswer(invocation -> {
+			int size = sizeOf(invocation.getArgument(1));
+			String results = IntStream.rangeClosed(1, size).mapToObj(i -> v5Result(i, Map.of("fun", "p")))
+					.collect(Collectors.joining(","));
+			// 4건 묶음은 항목이 하나씩 빠진 응답
+			return chatResponse("{\"results\":[" + (size == 4 ? results.replace(",\"story\":\"x\"", "") : results) + "]}");
+		});
+
+		ReviewBatchAnalyzer.Outcome outcome = analyzer.analyze(v5, batch, NOW.plusSeconds(60));
+
+		assertThat(outcome.succeeded()).isEqualTo(4);
+		assertThat(outcome.splits()).isEqualTo(1);
+		// 4건 × 90 + 32, 나눈 뒤 2건 × 90 + 32
+		then(ollamaClient).should().chat(anyString(), anyString(), any(), eq(392));
+		then(ollamaClient).should(times(2)).chat(anyString(), anyString(), any(), eq(212));
+		then(writer).should().saveSuccess(v5, Map.of(1L, Map.of("fun", "positive"), 2L, Map.of("fun", "positive")));
 	}
 
 	@Test

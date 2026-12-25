@@ -56,7 +56,7 @@ public class AspectPrompt {
 
 	/**
 	 * Ollama format 에 넣을 JSON 스키마. {"results":[{"i":1,"story":"p",...}, ...]} 이고 results 는 정확히 size 개다.
-	 * 항목은 규격의 AI 순서대로 넣는다.
+	 * 항목은 규격의 AI 순서대로 넣고, 모든 항목을 답하는 형식이면 항목 키도 필수로 한다.
 	 */
 	public ObjectNode schema(AnalysisSpec spec, int size) {
 		JsonNodeFactory json = JsonNodeFactory.instance;
@@ -66,11 +66,12 @@ public class AspectPrompt {
 		for (Aspect aspect : spec.promptOrder()) {
 			ObjectNode property = itemProperties.putObject(aspect.key()).put("type", "string");
 			ArrayNode values = property.putArray("enum");
-			aspect.codes().forEach(values::add);
+			spec.codes(aspect).forEach(values::add);
 		}
-		// 답 형식이 "언급한 항목만"(MENTIONED_ONLY)뿐이라 항목 키는 필수가 아니다.
-		// 모든 항목을 답하는 형식을 더하면 그 형식일 때 항목 키를 required 에 넣는다
-		item.putArray("required").add("i");
+		ArrayNode required = item.putArray("required").add("i");
+		if (spec.answerFormat() == AnalysisSpec.AnswerFormat.ALL_ASPECTS) {
+			spec.promptOrder().forEach(aspect -> required.add(aspect.key()));
+		}
 		item.put("additionalProperties", false);
 
 		ObjectNode root = json.objectNode().put("type", "object");

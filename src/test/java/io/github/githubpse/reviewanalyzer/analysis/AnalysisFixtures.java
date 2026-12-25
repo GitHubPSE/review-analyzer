@@ -12,6 +12,7 @@ import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.List;
+import java.util.Map;
 import tools.jackson.databind.json.JsonMapper;
 
 /** 분석 테스트 공용. 실제 Ollama 를 부르지 않고 응답 JSON 을 만든다 */
@@ -26,9 +27,9 @@ public final class AnalysisFixtures {
 	public static final AnalysisSpec TEST_SPEC = new AnalysisSpec("aspect-test", List.of(Aspect.STORY, Aspect.GAMEPLAY),
 			List.of(Aspect.GAMEPLAY, Aspect.STORY), AnalysisSpec.AnswerFormat.MENTIONED_ONLY);
 
-	/** 실제 규격(aspect-v4)과 테스트 규격(aspect-test) */
+	/** 실제 규격(aspect-v4, aspect-v5)과 테스트 규격(aspect-test) */
 	public static AnalysisSpecs specs() {
-		return new AnalysisSpecs(List.of(AnalysisSpecs.ASPECT_V4, TEST_SPEC));
+		return new AnalysisSpecs(List.of(AnalysisSpecs.ASPECT_V4, AnalysisSpecs.ASPECT_V5, TEST_SPEC));
 	}
 
 	public static AnalysisVersions versions(AnalysisProperties properties) {
@@ -38,6 +39,11 @@ public final class AnalysisFixtures {
 	/** 지금 버전 aspect-v4(다음 버전 없음) */
 	public static AnalysisVersion v4() {
 		return versions(properties(20, 10000, 3000)).current();
+	}
+
+	/** 지금 버전을 aspect-v5 로 바꾼 것 */
+	public static AnalysisVersion v5() {
+		return versions(properties("aspect-v5", null, null)).current();
 	}
 
 	/** 테스트 버전 aspect-test */
@@ -91,6 +97,14 @@ public final class AnalysisFixtures {
 			results.append(i > 1 ? "," : "").append("{\"i\":").append(i).append(",\"story\":\"p\"}");
 		}
 		return chatResponse("{\"results\":[" + results + "]}");
+	}
+
+	/** aspect-v5 결과 1건. 준 항목 말고는 모두 x */
+	public static String v5Result(int i, Map<String, String> codes) {
+		var result = JSON.createObjectNode().put("i", i);
+		AnalysisSpecs.ASPECT_V5.promptOrder()
+				.forEach(aspect -> result.put(aspect.key(), codes.getOrDefault(aspect.key(), "x")));
+		return JSON.writeValueAsString(result);
 	}
 
 	public static String read(String name) {
