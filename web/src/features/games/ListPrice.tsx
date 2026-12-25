@@ -3,8 +3,8 @@ import { formatWon } from '@/lib/format'
 import { cn } from '@/lib/utils'
 
 /**
- * 목록 전용 가격 배치. stacked(데스크톱 가격 칸)는 원래 가격(취소선)을 위 줄, 할인율과 할인 가격을 아래 줄에 둔다.
- * inline(모바일)은 한 줄로 둔다. 상세의 PriceTag 모양은 건드리지 않으려고 따로 둔다.
+ * 목록 전용 가격 배치. stacked(순위표 가격 칸)는 원래 가격(취소선)을 위 줄, 할인율과 할인 가격을 아래 줄에 둔다.
+ * inline(카드)은 한 줄로 둔다. 상세의 PriceTag 모양은 건드리지 않으려고 따로 둔다.
  */
 export function ListPrice({
   price,

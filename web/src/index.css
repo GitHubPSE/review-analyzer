@@ -57,9 +57,9 @@
     --card-foreground: oklch(0.145 0 0);
     --popover: oklch(1 0 0);
     --popover-foreground: oklch(0.145 0 0);
-    /* 서비스 색(주황). 큰 순위 숫자·체크박스·포커스 테두리용: 흰 바탕 3.5:1 */
+    /* 서비스 색(주황). 체크박스·포커스 테두리용: 흰 바탕 3.5:1 */
     --primary: oklch(0.65 0.19 38);
-    /* 작은 글자용 주황(링크·hover): 흰 바탕 5.1:1 */
+    /* 작은 글자용 주황(링크·hover·1~3위 순위 숫자와 카드 배지 바탕): 흰 바탕 5.1:1 */
     --primary-text: oklch(0.56 0.19 38);
     --primary-foreground: oklch(0.985 0 0);
     --secondary: oklch(0.97 0 0);

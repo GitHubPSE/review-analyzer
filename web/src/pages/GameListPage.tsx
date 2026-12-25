@@ -2,11 +2,14 @@ import { useQuery } from '@tanstack/react-query'
 import { useSearchParams } from 'react-router'
 import { gamesQuery } from '@/api/queries'
 import { ErrorMessage } from '@/components/layout/StatusMessages'
+import { RankingCard, RankingCardSkeleton } from '@/features/games/RankingCard'
 import { RankingHeader, RankingRow, RankingRowSkeleton } from '@/features/games/RankingRow'
 import { formatRankedAt, latestInstant } from '@/lib/format'
 
 /** 무료 포함이 기본이라(Steam 상점 화면과 같게) URL에는 껐을 때만 ?free=0을 남긴다 */
 const FREE_PARAM = 'free'
+/** 불러오는 동안 보여 줄 빈 카드·줄 수 */
+const SKELETON_COUNT = 8
 
 export function GameListPage() {
   const [searchParams, setSearchParams] = useSearchParams()
@@ -64,22 +67,38 @@ export function GameListPage() {
 
       {/* 다시 받기가 실패해도 이미 받은 목록은 오류 안내 아래에 그대로 둔다 */}
       {(query.isPending || (query.data?.length ?? 0) > 0) && (
-        <div className="overflow-hidden rounded-lg border bg-card">
-          <RankingHeader />
-          <ul className="divide-y lg:border-t">
+        <>
+          {/* 좁은 화면은 카드, lg 이상은 순위표. 안 쓰는 쪽은 display:none 이라 화면 읽기와 Tab 이동에서도 빠진다 */}
+          <ul className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:hidden">
             {query.isPending &&
-              Array.from({ length: 8 }, (_, i) => (
+              Array.from({ length: SKELETON_COUNT }, (_, i) => (
                 <li key={i}>
-                  <RankingRowSkeleton />
+                  <RankingCardSkeleton />
                 </li>
               ))}
             {query.data?.map((game) => (
               <li key={game.id}>
-                <RankingRow game={game} />
+                <RankingCard game={game} />
               </li>
             ))}
           </ul>
-        </div>
+          <div className="hidden overflow-hidden rounded-lg border bg-card lg:block">
+            <RankingHeader />
+            <ul className="divide-y border-t">
+              {query.isPending &&
+                Array.from({ length: SKELETON_COUNT }, (_, i) => (
+                  <li key={i}>
+                    <RankingRowSkeleton />
+                  </li>
+                ))}
+              {query.data?.map((game) => (
+                <li key={game.id}>
+                  <RankingRow game={game} />
+                </li>
+              ))}
+            </ul>
+          </div>
+        </>
       )}
     </>
   )
