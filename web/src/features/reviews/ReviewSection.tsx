@@ -1,6 +1,6 @@
 import { keepPreviousData, useInfiniteQuery, useQuery } from '@tanstack/react-query'
 import { ArrowUp, ExternalLink, X } from 'lucide-react'
-import { useEffect, useState, type RefObject } from 'react'
+import { useEffect, useRef, useState, type RefObject } from 'react'
 import { aspectSummaryQuery, reviewsQuery } from '@/api/queries'
 import type { AspectValue, ReviewAspectFilter, ReviewSort } from '@/api/types'
 import { ErrorMessage } from '@/components/layout/StatusMessages'
@@ -11,6 +11,7 @@ import { cn } from '@/lib/utils'
 import { emptyReviewText, reviewDescription, reviewTitle } from './reviewFilter'
 import { ReviewItem } from './ReviewItem'
 import { useInView } from './useInView'
+import { useRiseOnChange } from './useRiseOnChange'
 
 const SORT_OPTIONS: { value: ReviewSort; label: string }[] = [
   { value: 'recent', label: '최신순' },
@@ -61,6 +62,13 @@ export function ReviewSection({
   const { isPlaceholderData, isFetchingNextPage, isFetchNextPageError, fetchNextPage } = query
   // 이전 정렬·항목의 목록을 보여 주는 동안에는 다음 페이지를 받지 않는다(라이브러리도 false를 주지만 명시)
   const hasNextPage = query.hasNextPage && !isPlaceholderData
+  const listRef = useRef<HTMLDivElement>(null)
+  // 영어에서만 언급된 항목의 안내도 보여 준 조건으로 친다(목록이 없어 움직이지는 않는다)
+  useRiseOnChange(
+    listRef,
+    [sort, filter?.aspect, filter?.value].join('/'),
+    englishOnly || (query.isSuccess && !isPlaceholderData),
+  )
   const reviews = query.data?.pages.flatMap((page) => page.reviews) ?? []
   // 응답이 오기 전에도 링크를 보여 줄 수 있도록 앱 ID로 만든다(백엔드 steamReviewsUrl과 같은 주소)
   const steamReviewsUrl =
@@ -141,6 +149,7 @@ export function ReviewSection({
           <p className="py-8 text-center text-sm text-muted-foreground">이 항목은 영어 리뷰에서만 언급됐어요.</p>
         ) : (
           <div
+            ref={listRef}
             className={cn('divide-y transition-opacity', isPlaceholderData && 'opacity-60')}
             aria-busy={query.isPending || isPlaceholderData || isFetchingNextPage}
           >

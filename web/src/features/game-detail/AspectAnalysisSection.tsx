@@ -17,6 +17,7 @@ import {
 } from '@/features/aspects/aspects'
 import { ASPECT_TONE_CLASS, BAR_NEGATIVE_CLASS, BAR_POSITIVE_CLASS } from '@/features/aspects/aspectTone'
 import { formatCount, formatInstantDate } from '@/lib/format'
+import { useSeenOnce } from '@/lib/useSeenOnce'
 import { cn } from '@/lib/utils'
 import { aspectRowId } from './aspectRowId'
 
@@ -169,13 +170,7 @@ function AspectRow({
             <span className={cn('text-xs', weak)}>긍정 </span>
             <span className="font-semibold tabular-nums">{formatPercent(stat.positiveRate)}</span>
           </span>
-          <span
-            className={cn('block h-2 overflow-hidden rounded-full [grid-area:bar]', BAR_NEGATIVE_CLASS)}
-            role="img"
-            aria-label={`긍정 ${formatPercent(stat.positiveRate)}, 부정 ${formatPercent(round1(100 - stat.positiveRate))}`}
-          >
-            <span className={cn('block h-full', BAR_POSITIVE_CLASS)} style={{ width: `${stat.positiveRate}%` }} />
-          </span>
+          <RateBar positiveRate={stat.positiveRate} />
         </>
       )}
       <span
@@ -206,6 +201,28 @@ function AspectRow({
         <div className={rowClass}>{content}</div>
       )}
     </li>
+  )
+}
+
+/** 긍정·부정 비율 막대. 처음 화면에 들어올 때 한 번 왼쪽에서 차오른다. 폭과 읽는 문구는 처음부터 최종 값이다 */
+function RateBar({ positiveRate }: { positiveRate: number }) {
+  const { ref, seen } = useSeenOnce<HTMLSpanElement>()
+  return (
+    <span
+      ref={ref}
+      className={cn('block h-2 overflow-hidden rounded-full [grid-area:bar]', BAR_NEGATIVE_CLASS)}
+      role="img"
+      aria-label={`긍정 ${formatPercent(positiveRate)}, 부정 ${formatPercent(round1(100 - positiveRate))}`}
+    >
+      <span
+        className={cn(
+          'block h-full origin-left motion-safe:transition-[scale] motion-safe:duration-500 motion-safe:ease-out',
+          BAR_POSITIVE_CLASS,
+          !seen && 'motion-safe:scale-x-0',
+        )}
+        style={{ width: `${positiveRate}%` }}
+      />
+    </span>
   )
 }
 

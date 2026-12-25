@@ -72,7 +72,7 @@ export function RankingRow({ game }: { game: GameSummary }) {
         )}
       </span>
 
-      <GameImage src={game.headerImageUrl} alt="" className="rounded-sm" />
+      <GameImage src={game.headerImageUrl} alt="" className="rounded-sm" zoomOnHover />
 
       <div className="min-w-0 space-y-1">
         <div className="flex min-w-0 items-baseline gap-2">
