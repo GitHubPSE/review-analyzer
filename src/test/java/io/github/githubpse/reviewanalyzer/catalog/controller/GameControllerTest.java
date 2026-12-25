@@ -5,6 +5,7 @@ import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.verify;
 
 import io.github.githubpse.reviewanalyzer.catalog.dto.GameDetailResponse;
+import io.github.githubpse.reviewanalyzer.catalog.dto.GameFeature;
 import io.github.githubpse.reviewanalyzer.catalog.dto.GameStatus;
 import io.github.githubpse.reviewanalyzer.catalog.dto.GameSummaryResponse;
 import io.github.githubpse.reviewanalyzer.catalog.dto.PriceResponse;
@@ -78,7 +79,10 @@ class GameControllerTest {
 	void 게임_상세를_반환한다() {
 		given(gameQueryService.getGame(1L)).willReturn(new GameDetailResponse(1L, 1245620L, GameStatus.READY,
 				"ELDEN RING", "설명", "https://img", "2022년 2월 25일", LocalDate.of(2022, 2, 25), false, false,
-				true, false, 8, "매우 긍정적", 900, 100, 1000, Instant.parse("2026-11-15T00:00:00Z"), true, 62, 40,
+				true, false, List.of("액션", "RPG"), List.of("FromSoftware, Inc."), List.of(),
+				List.of(GameFeature.SINGLE_PLAYER, GameFeature.CO_OP),
+				8, "매우 긍정적", 900, 100, 1000, 94,
+				Instant.parse("2026-11-15T00:00:00Z"), true, 62, 40,
 				Instant.parse("2026-11-14T16:00:03Z"), "https://store.steampowered.com/app/1245620/", price,
 				List.of(price)));
 
@@ -90,6 +94,11 @@ class GameControllerTest {
 					json.assertThat().extractingPath("$.data.releaseDate").isEqualTo("2022-02-25");
 					json.assertThat().extractingPath("$.data.storeRank").isEqualTo(62);
 					json.assertThat().extractingPath("$.data.ranked").isEqualTo(true);
+					json.assertThat().extractingPath("$.data.genres").isEqualTo(List.of("액션", "RPG"));
+					json.assertThat().extractingPath("$.data.metacriticScore").isEqualTo(94);
+					json.assertThat().extractingPath("$.data.developers").isEqualTo(List.of("FromSoftware, Inc."));
+					json.assertThat().extractingPath("$.data.publishers").isEqualTo(List.of());
+					json.assertThat().extractingPath("$.data.features").isEqualTo(List.of("SINGLE_PLAYER", "CO_OP"));
 					json.assertThat().extractingPath("$.data.paidRank").isEqualTo(40);
 					json.assertThat().extractingPath("$.data.storeRankedAt").isEqualTo("2026-11-14T16:00:03Z");
 					json.assertThat().extractingPath("$.data.priceHistory[0].collectedDate").isEqualTo("2026-11-15");

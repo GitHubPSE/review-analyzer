@@ -57,4 +57,14 @@ public enum AspectLabel {
 		}
 		return OVERWHELMINGLY_NEGATIVE;
 	}
+
+	/** 대체로 긍정적 이상이면 true */
+	public boolean isPositiveSide() {
+		return this == OVERWHELMINGLY_POSITIVE || this == VERY_POSITIVE || this == MOSTLY_POSITIVE;
+	}
+
+	/** 대체로 부정적 이하이면 true */
+	public boolean isNegativeSide() {
+		return this == MOSTLY_NEGATIVE || this == VERY_NEGATIVE || this == OVERWHELMINGLY_NEGATIVE;
+	}
 }

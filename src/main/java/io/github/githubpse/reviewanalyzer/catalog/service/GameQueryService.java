@@ -1,6 +1,7 @@
 package io.github.githubpse.reviewanalyzer.catalog.service;
 
 import io.github.githubpse.reviewanalyzer.catalog.dto.GameDetailResponse;
+import io.github.githubpse.reviewanalyzer.catalog.dto.GameFeature;
 import io.github.githubpse.reviewanalyzer.catalog.dto.GameSummaryResponse;
 import io.github.githubpse.reviewanalyzer.catalog.dto.PriceResponse;
 import io.github.githubpse.reviewanalyzer.catalog.entity.Game;
@@ -72,12 +73,14 @@ public class GameQueryService {
 		Game game = gameRepository.findById(gameId)
 				.filter(g -> !g.isNonGame())
 				.orElseThrow(() -> new GameNotFoundException(gameId));
+		List<String> genres = gameTagRepository.findGenreNames(List.of(gameId)).getOrDefault(gameId, List.of());
+		List<GameFeature> features = GameFeature.of(gameTagRepository.findCategoryIds(gameId));
 		if (!game.isRanked()) {
-			// 순위 밖: 바뀌지 않는 정보만 준다(가격·순위·평가는 응답에서 숨긴다)
-			return GameDetailResponse.of(game, null, null, List.of());
+			// 순위 밖: 바뀌지 않는 정보만 준다(가격·순위·평가·메타크리틱은 응답에서 숨긴다)
+			return GameDetailResponse.of(game, genres, features, null, null, List.of());
 		}
 		if (Boolean.TRUE.equals(game.getFree())) {
-			return GameDetailResponse.of(game, null, null, List.of());
+			return GameDetailResponse.of(game, genres, features, null, null, List.of());
 		}
 		int paidRank = Math.toIntExact(gameRepository.countRankedPaidUpTo(game.getStoreRank()));
 
@@ -91,7 +94,7 @@ public class GameQueryService {
 		PriceResponse latest = priceHistoryRepository.findFirstByGameIdOrderByCollectedDateDesc(gameId)
 				.map(PriceResponse::from)
 				.orElse(null);
-		return GameDetailResponse.of(game, paidRank, latest, history);
+		return GameDetailResponse.of(game, genres, features, paidRank, latest, history);
 	}
 
 	/** 무료로 바뀐 게임은 예전 가격 이력이 남아 있어도 가격을 보여주지 않는다. */

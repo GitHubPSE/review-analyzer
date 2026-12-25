@@ -24,7 +24,7 @@ import org.springframework.transaction.annotation.Transactional;
 public class ReviewQueryService {
 
 	/** 화면에 보여 줄 리뷰 언어 */
-	static final String DISPLAY_LANGUAGE = "koreana";
+	static final String DISPLAY_LANGUAGE = Review.KOREAN;
 
 	private final GameRepository gameRepository;
 	private final ReviewRepository reviewRepository;

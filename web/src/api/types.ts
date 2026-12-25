@@ -62,7 +62,13 @@ export interface GameSummary {
   price: Price | null
 }
 
-/** catalog.dto.GameDetailResponse */
+/** catalog.dto.GameFeature. Steam 카테고리 중 화면에 보여 줄 플레이 방식 */
+export type GameFeature = 'SINGLE_PLAYER' | 'MULTI_PLAYER' | 'CO_OP' | 'CONTROLLER'
+
+/**
+ * catalog.dto.GameDetailResponse.
+ * 물음표가 붙은 필드는 웹이 API보다 먼저 배포된 동안 없을 수 있다
+ */
 export interface GameDetail {
   id: number
   steamAppId: number
@@ -78,16 +84,25 @@ export interface GameDetail {
   free: boolean | null
   koreanTextSupported: boolean | null
   koreanVoiceSupported: boolean | null
+  /** Steam 장르 이름(목록과 같음). 없으면 빈 배열 */
+  genres?: string[]
+  /** 개발사. 회사 이름 안에 쉼표가 있을 수 있다. 없으면 빈 배열 */
+  developers?: string[]
+  publishers?: string[]
+  /** 싱글 → 멀티 → 협동 → 컨트롤러 순. 없으면 빈 배열 */
+  features?: GameFeature[]
   reviewScore: number | null
   reviewScoreLabel: string | null
   totalPositive: number | null
   totalNegative: number | null
   totalReviews: number | null
+  /** 메타크리틱 점수. 없거나 순위 밖이면 null */
+  metacriticScore?: number | null
   /** ISO-8601 시각(UTC) */
   lastSyncedAt: string | null
   /**
-   * false 면 오늘 수집 대상 순위 밖이다. 바뀌지 않는 정보(이름·소개·이미지·출시일·무료·한국어 지원·상점 링크)만 오고
-   * 순위·가격·가격 추이·Steam 평가는 null 이나 빈 값이다
+   * false 면 오늘 수집 대상 순위 밖이다. 바뀌지 않는 정보(이름·소개·이미지·출시일·무료·한국어 지원·장르·개발사·배급사·플레이 방식·
+   * 상점 링크)만 오고 순위·가격·가격 추이·Steam 평가·메타크리틱 점수는 null 이나 빈 값이다
    */
   ranked: boolean
   /** Steam 상점(한국) "최고 인기" 순위(무료 포함). 순위 밖이면 null */
@@ -116,6 +131,14 @@ export interface Review {
   votesUp: number
   /** ISO-8601 시각(UTC) */
   writtenAt: string
+  /**
+   * 이 리뷰가 말한 분석 항목 → 값. 분석이 없거나 말한 항목이 없으면 빈 객체.
+   * 웹이 API보다 먼저 배포된 동안 없을 수 있다
+   */
+  aspects?: Partial<Record<RatingAspectKey, 'positive' | 'negative'>> & {
+    difficulty?: 'easy' | 'normal' | 'hard'
+    length?: 'short' | 'medium' | 'long'
+  }
 }
 
 /**
@@ -152,9 +175,15 @@ export type AspectLabel =
   | 'VERY_NEGATIVE'
   | 'OVERWHELMINGLY_NEGATIVE'
 
-/** analysis.dto.RatingAspectStat. 비율은 %(소수 1자리) */
+/** analysis.dto.AspectConfidence. 긍정 + 부정 30건 미만 / 30~49건("참고용") / 50건 이상 */
+export type AspectConfidence = 'INSUFFICIENT' | 'REFERENCE' | 'NORMAL'
+
+/** analysis.dto.RatingAspectStat. 비율은 %(소수 1자리). 물음표 필드는 예전 API에 없다 */
 export interface RatingAspectStat {
+  /** 한국어 + 영어 */
   mentionCount: number
+  /** mentionCount 중 한국어. 이 항목으로 거른 리뷰 목록의 건수와 같다 */
+  koreanMentionCount?: number
   /** 분석된 리뷰 중 이 항목을 언급한 비율 */
   mentionRate: number
   positiveCount: number
@@ -165,14 +194,21 @@ export interface RatingAspectStat {
   positiveRate: number
   /** 긍정 + 부정이 30건 미만이면 null */
   label: AspectLabel | null
+  confidence?: AspectConfidence
 }
 
-/** analysis.dto.AspectSummaryResponse. 현재 프롬프트 버전의 성공한 분석만 집계한다 */
+/** analysis.dto.AspectSummaryResponse. 현재 프롬프트 버전의 성공한 분석만 집계한다. 물음표 필드는 예전 API에 없다 */
 export interface AspectSummary {
   gameId: number
   analyzedReviewCount: number
+  /** analyzedReviewCount 를 리뷰 언어로 나눈 수 */
+  analyzedKoreanCount?: number
+  analyzedEnglishCount?: number
   /** ISO 시각(UTC). 분석이 없으면 null */
   lastAnalyzedAt: string | null
+  /** 강점·약점 항목 키, 최대 2개씩(앞이 더 뚜렷한 항목). 50건 이상인 항목만 들어가고 없으면 빈 배열 */
+  strengths?: RatingAspectKey[]
+  weaknesses?: RatingAspectKey[]
   /**
    * 항목 키 → 집계. 화면은 평가형만 읽고 모르는 키(aspect-v4 의 난이도·분량 difficulty·length)는 무시한다.
    * 분석 버전에 따라 항목이 달라 평가형 키도 없을 수 있다(aspect-v4 에는 fun 이 없다)

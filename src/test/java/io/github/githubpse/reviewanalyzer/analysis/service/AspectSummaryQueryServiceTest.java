@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import io.github.githubpse.reviewanalyzer.RepositoryTest;
 import io.github.githubpse.reviewanalyzer.analysis.AnalysisFixtures;
+import io.github.githubpse.reviewanalyzer.analysis.dto.AspectConfidence;
 import io.github.githubpse.reviewanalyzer.analysis.dto.AspectSummaryResponse;
 import io.github.githubpse.reviewanalyzer.analysis.dto.RatingAspectStat;
 import io.github.githubpse.reviewanalyzer.analysis.dto.ScaleAspectStat;
@@ -110,6 +111,8 @@ class AspectSummaryQueryServiceTest {
 
 		assertThat(summary.analyzedReviewCount()).isZero();
 		assertThat(summary.lastAnalyzedAt()).isNull();
+		assertThat(summary.strengths()).isEmpty();
+		assertThat(summary.weaknesses()).isEmpty();
 		assertThat(summary.aspects().values()).allSatisfy(stat -> assertThat(stat.mentionCount()).isZero());
 	}
 
@@ -146,7 +149,8 @@ class AspectSummaryQueryServiceTest {
 		assertThat(summary.aspects().keySet())
 				.containsExactly("gameplay", "story", "graphics", "sound", "performance", "value", "service", "difficulty",
 						"length");
-		assertThat(summary.aspects().get("service")).isEqualTo(new RatingAspectStat(0, 0.0, 0, 0, 0, 0.0, null));
+		assertThat(summary.aspects().get("service")).isEqualTo(new RatingAspectStat(0, 0, 0.0, 0, 0, 0, 0.0,
+				null, AspectConfidence.INSUFFICIENT));
 		assertThat(summary.aspects().get("length")).isInstanceOf(ScaleAspectStat.class);
 	}
 
@@ -213,6 +217,55 @@ class AspectSummaryQueryServiceTest {
 	}
 
 	@Test
+	void 분석_수와_항목_언급_수를_한국어와_영어로_나눠_준다() {
+		Game fresh = gameRepository.save(Game.register(999_605L));
+		save(fresh, "koreana", 3, VERSION, Map.of("gameplay", "positive"));
+		save(fresh, "koreana", 2, VERSION, Map.of("gameplay", "negative", "story", "positive"));
+		save(fresh, "english", 4, VERSION, Map.of("gameplay", "positive"));
+		save(fresh, "english", 1, VERSION, Map.of());   // 말한 항목이 없어도 분석 수에 든다
+		boxAll(fresh);
+
+		AspectSummaryResponse summary = service.getSummary(fresh.getId());
+
+		assertThat(summary.analyzedKoreanCount()).isEqualTo(5);
+		assertThat(summary.analyzedEnglishCount()).isEqualTo(5);
+		assertThat(summary.analyzedKoreanCount() + summary.analyzedEnglishCount())
+				.isEqualTo(summary.analyzedReviewCount());
+		RatingAspectStat gameplay = (RatingAspectStat) summary.aspects().get("gameplay");
+		assertThat(gameplay.mentionCount()).isEqualTo(9);
+		assertThat(gameplay.koreanMentionCount()).isEqualTo(5);
+		assertThat(((RatingAspectStat) summary.aspects().get("story")).koreanMentionCount()).isEqualTo(2);
+		assertThat(((RatingAspectStat) summary.aspects().get("sound")).koreanMentionCount()).isZero();
+	}
+
+	@Test
+	void 강점과_약점은_보이는_버전만으로_고르고_설정을_바꾸면_그_버전으로_고른다() {
+		Game fresh = gameRepository.save(Game.register(999_606L));
+		save(fresh, "english", 50, VERSION, Map.of("story", "positive", "performance", "negative"));
+		save(fresh, "koreana", 49, VERSION, Map.of("sound", "positive"));   // 49건은 참고용이라 빠진다
+		// 다음 버전 결과는 반대로 둔다. 섞이면 스토리와 최적화가 50%가 되고 재미가 강점에 든다
+		save(fresh, "koreana", 50, "aspect-v5",
+				Map.of("story", "negative", "performance", "positive", "sound", "positive", "fun", "positive"));
+		boxAll(fresh);
+
+		AspectSummaryResponse summary = service.getSummary(fresh.getId());
+
+		assertThat(summary.strengths()).containsExactly("story");
+		assertThat(summary.weaknesses()).containsExactly("performance");
+		assertThat(summary.analyzedKoreanCount()).isEqualTo(49);
+		assertThat(summary.analyzedEnglishCount()).isEqualTo(50);
+		RatingAspectStat sound = (RatingAspectStat) summary.aspects().get("sound");
+		assertThat(sound.confidence()).isEqualTo(AspectConfidence.REFERENCE);
+		assertThat(sound.koreanMentionCount()).isEqualTo(49);
+
+		AspectSummaryResponse v5 = new AspectSummaryQueryService(gameRepository, analysisRepository,
+				AnalysisFixtures.versions(AnalysisFixtures.properties("aspect-v5", null, null))).getSummary(fresh.getId());
+		// 네 항목 모두 100%나 0%, 50건이라 화면 순서로 두 개
+		assertThat(v5.strengths()).containsExactly("fun", "sound");
+		assertThat(v5.weaknesses()).containsExactly("story");
+	}
+
+	@Test
 	void 없는_게임이면_GameNotFoundException() {
 		assertThatThrownBy(() -> service.getSummary(-1L)).isInstanceOf(GameNotFoundException.class);
 	}
@@ -244,9 +297,26 @@ class AspectSummaryQueryServiceTest {
 		analysisRepository.save(ReviewAnalysis.success(review(target), "m", VERSION, aspects, analyzedAt));
 	}
 
+	private void save(Game target, String language, int count, String version, Map<String, String> aspects) {
+		for (int i = 0; i < count; i++) {
+			analysisRepository.save(ReviewAnalysis.success(review(target, language), "m", version, aspects, LAST));
+		}
+	}
+
+	private void boxAll(Game target) {
+		em.flush();
+		em.createNativeQuery("UPDATE review SET in_box = true WHERE game_id = :gameId")
+				.setParameter("gameId", target.getId()).executeUpdate();
+		em.clear();
+	}
+
 	private Review review(Game target) {
+		return review(target, "koreana");
+	}
+
+	private Review review(Game target, String language) {
 		String id = "aspect-summary-" + (++seq);
-		return reviewRepository.save(Review.of(target, id, "koreana", true, id, 60, 0,
+		return reviewRepository.save(Review.of(target, id, language, true, id, 60, 0,
 				Instant.parse("2026-11-01T00:00:00Z"), null, Instant.parse("2026-11-30T16:00:00Z")));
 	}
 }

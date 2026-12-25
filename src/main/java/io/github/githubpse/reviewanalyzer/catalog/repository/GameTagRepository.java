@@ -9,7 +9,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
 /**
- * 게임의 장르·카테고리 연결(game_genre, game_category)과 이름표(genre, category) 저장, 목록용 장르 읽기.
+ * 게임의 장르·카테고리 연결(game_genre, game_category)과 이름표(genre, category) 저장과 읽기.
  * 엔티티 없이 고정 쿼리 몇 개로 응답과 맞춘다: 이름 넣기·바꾸기 1번, 없어진 연결 빼기 1번, 새 연결 넣기 1번.
  * 그대로인 연결과 이름은 건드리지 않고, 아무 게임도 쓰지 않게 된 이름표는 지우지 않는다(남아도 무해).
  * 호출한 쪽 트랜잭션 안에서 실행된다.
@@ -70,6 +70,14 @@ public class GameTagRepository {
 				.list()
 				.forEach(row -> names.computeIfAbsent(row.getKey(), id -> new ArrayList<>()).add(row.getValue()));
 		return names;
+	}
+
+	/** 게임 하나의 Steam 카테고리 번호. 없으면 빈 목록 */
+	public List<Integer> findCategoryIds(long gameId) {
+		return jdbcClient.sql("SELECT category_id FROM game_category WHERE game_id = :gameId ORDER BY category_id")
+				.param("gameId", gameId)
+				.query(Integer.class)
+				.list();
 	}
 
 	private void replace(Kind kind, long gameId, Map<Integer, String> namesById) {
