@@ -35,7 +35,7 @@ class AspectSummaryControllerTest {
 		Map<String, AspectStatResponse> aspects = new LinkedHashMap<>();
 		aspects.put("gameplay", RatingAspectStat.of(Map.of("positive", 34, "negative", 8, "mixed", 10), 98));
 		aspects.put("difficulty", ScaleAspectStat.of(List.of("easy", "normal", "hard"),
-				Map.of("easy", 2, "normal", 1, "hard", 10), 98));
+				Map.of("easy", 6, "normal", 3, "hard", 30), 98));
 		given(service.getSummary(1L)).willReturn(
 				new AspectSummaryResponse(1L, 98, Instant.parse("2026-11-30T17:20:00Z"), aspects));
 
@@ -53,10 +53,10 @@ class AspectSummaryControllerTest {
 					json.assertThat().extractingPath("$.data.aspects.gameplay.mixedCount").isEqualTo(10);
 					json.assertThat().extractingPath("$.data.aspects.gameplay.positiveRate").isEqualTo(81.0);
 					json.assertThat().extractingPath("$.data.aspects.gameplay.label")
-							.isEqualTo(AspectLabel.POSITIVE.name());
+							.isEqualTo(AspectLabel.VERY_POSITIVE.name());
 					json.assertThat().doesNotHavePath("$.data.aspects.gameplay.counts");
 
-					json.assertThat().extractingPath("$.data.aspects.difficulty.counts.hard").isEqualTo(10);
+					json.assertThat().extractingPath("$.data.aspects.difficulty.counts.hard").isEqualTo(30);
 					json.assertThat().extractingPath("$.data.aspects.difficulty.topValue").isEqualTo("hard");
 					json.assertThat().extractingPath("$.data.aspects.difficulty.topRate").isEqualTo(76.9);
 					json.assertThat().doesNotHavePath("$.data.aspects.difficulty.label");

@@ -7,7 +7,7 @@ import java.util.Map;
 
 /**
  * 난이도·분량 집계. counts 는 값 키를 모두 정해진 순서로 담는다(언급 0이면 0).
- * topValue 는 가장 많은 값, topRate 는 언급 중 그 값의 비율. 언급이 10건 미만이거나 1위가 동점이면 둘 다 null.
+ * topValue 는 가장 많은 값, topRate 는 언급 중 그 값의 비율. 언급이 30건 미만이거나 1위가 동점이면 둘 다 null.
  */
 public record ScaleAspectStat(
 		int mentionCount,

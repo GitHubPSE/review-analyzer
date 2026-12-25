@@ -77,6 +77,8 @@ function AspectList({ summary }: { summary: AspectSummary }) {
 
 function AspectRow({ name, hint, stat }: { name: string; hint?: string; stat: RatingAspectStat }) {
   const rated = stat.label !== null
+  // 모르는 라벨이면 null. 배지만 비우고 비율·막대·언급 수는 그대로 보여 준다
+  const labelText = aspectLabelText(stat.label)
   const grid = rated ? (hint ? ROW_GRID_HINT : ROW_GRID) : hint ? SHORT_ROW_GRID_HINT : SHORT_ROW_GRID
   return (
     <li className={cn(grid, '-mx-2 rounded-md px-2 py-2.5 transition-colors hover:bg-muted/50')}>
@@ -88,13 +90,15 @@ function AspectRow({ name, hint, stat }: { name: string; hint?: string; stat: Ra
       {hint && <span className="text-xs break-keep text-muted-foreground [grid-area:hint]">{hint}</span>}
       <span className="justify-self-start [grid-area:badge]">
         {rated ? (
-          <Badge variant="secondary" className={SCORE_TONE_CLASS[aspectLabelTone(stat.label)]}>
-            {aspectLabelText(stat.label)}
-          </Badge>
+          labelText && (
+            <Badge variant="secondary" className={SCORE_TONE_CLASS[aspectLabelTone(stat.label)]}>
+              {labelText}
+            </Badge>
+          )
         ) : (
           // 흰 바탕 + 회색 글자(4.7:1). 회색 바탕 배지는 작은 글자 대비가 4.5:1 에 못 미친다
           <Badge variant="outline" className="text-muted-foreground">
-            {aspectLabelText(null)}
+            {labelText}
           </Badge>
         )}
       </span>

@@ -4,9 +4,12 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import io.github.githubpse.reviewanalyzer.TestcontainersConfiguration;
 import io.github.githubpse.reviewanalyzer.analysis.dto.Aspect;
+import io.github.githubpse.reviewanalyzer.analysis.dto.AspectLabel;
+import io.github.githubpse.reviewanalyzer.analysis.dto.RatingAspectStat;
 import io.github.githubpse.reviewanalyzer.analysis.prompt.AnalysisSpec;
 import io.github.githubpse.reviewanalyzer.analysis.prompt.AnalysisSpecs;
 import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
@@ -94,6 +97,26 @@ class LocalSampleDataTest {
 	void 샘플의_버전별_항목은_그_버전_규격과_같다() {
 		assertThat(sampleAspects("aspect-v4")).containsExactlyInAnyOrderElementsOf(keys(AnalysisSpecs.ASPECT_V4));
 		assertThat(sampleAspects("aspect-v5")).containsExactlyInAnyOrderElementsOf(keys(AnalysisSpecs.ASPECT_V5));
+	}
+
+	@Test
+	void BG3_샘플에서_등급_7단계와_리뷰_부족을_모두_볼_수_있다() {
+		List<AspectLabel> labels = List.of("gameplay", "story", "graphics", "sound", "performance", "value", "service")
+				.stream().map(this::bg3Label).toList();
+
+		assertThat(labels).containsExactly(AspectLabel.values());
+		assertThat(bg3Label("fun")).isNull();
+	}
+
+	private AspectLabel bg3Label(String aspect) {
+		String sql = """
+				SELECT COUNT(*) FROM review_aspect s JOIN review_analysis a ON a.id = s.analysis_id
+				JOIN review r ON r.id = a.review_id JOIN game g ON g.id = r.game_id
+				WHERE g.steam_app_id = 1086940 AND a.prompt_version = 'aspect-v5' AND s.aspect = ? AND s.value = ?
+				""";
+		int positive = jdbc.queryForObject(sql, Integer.class, aspect, "positive");
+		int negative = jdbc.queryForObject(sql, Integer.class, aspect, "negative");
+		return RatingAspectStat.of(Map.of("positive", positive, "negative", negative), 515).label();
 	}
 
 	private List<String> sampleAspects(String version) {

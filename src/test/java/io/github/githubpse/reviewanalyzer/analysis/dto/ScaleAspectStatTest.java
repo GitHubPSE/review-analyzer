@@ -12,10 +12,10 @@ class ScaleAspectStatTest {
 
 	@Test
 	void 가장_많은_값과_언급_중_비율을_준다() {
-		ScaleAspectStat stat = ScaleAspectStat.of(DIFFICULTY, Map.of("easy", 2, "normal", 1, "hard", 10), 98);
+		ScaleAspectStat stat = ScaleAspectStat.of(DIFFICULTY, Map.of("easy", 6, "normal", 3, "hard", 30), 98);
 
-		assertThat(stat.mentionCount()).isEqualTo(13);
-		assertThat(stat.mentionRate()).isEqualTo(13.3);
+		assertThat(stat.mentionCount()).isEqualTo(39);
+		assertThat(stat.mentionRate()).isEqualTo(39.8);
 		assertThat(stat.topValue()).isEqualTo("hard");
 		assertThat(stat.topRate()).isEqualTo(76.9);
 	}
@@ -28,19 +28,19 @@ class ScaleAspectStatTest {
 	}
 
 	@Test
-	void 언급이_10건_미만이면_top은_없다() {
-		ScaleAspectStat nine = ScaleAspectStat.of(DIFFICULTY, Map.of("hard", 9), 100);
-		assertThat(nine.topValue()).isNull();
-		assertThat(nine.topRate()).isNull();
+	void 언급이_30건_미만이면_top은_없다() {
+		ScaleAspectStat below = ScaleAspectStat.of(DIFFICULTY, Map.of("hard", 29), 100);
+		assertThat(below.topValue()).isNull();
+		assertThat(below.topRate()).isNull();
 
-		ScaleAspectStat ten = ScaleAspectStat.of(DIFFICULTY, Map.of("hard", 10), 100);
-		assertThat(ten.topValue()).isEqualTo("hard");
-		assertThat(ten.topRate()).isEqualTo(100.0);
+		ScaleAspectStat enough = ScaleAspectStat.of(DIFFICULTY, Map.of("hard", 30), 100);
+		assertThat(enough.topValue()).isEqualTo("hard");
+		assertThat(enough.topRate()).isEqualTo(100.0);
 	}
 
 	@Test
 	void 일위가_동점이면_top은_없다() {
-		ScaleAspectStat stat = ScaleAspectStat.of(DIFFICULTY, Map.of("easy", 6, "normal", 2, "hard", 6), 100);
+		ScaleAspectStat stat = ScaleAspectStat.of(DIFFICULTY, Map.of("easy", 16, "normal", 2, "hard", 16), 100);
 
 		assertThat(stat.topValue()).isNull();
 		assertThat(stat.topRate()).isNull();
