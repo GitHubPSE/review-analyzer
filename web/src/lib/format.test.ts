@@ -83,6 +83,8 @@ describe('positiveRatio', () => {
   it('값이 없거나 리뷰가 0건이면 null', () => {
     expect(positiveRatio(null, 10)).toBeNull()
     expect(positiveRatio(0, 0)).toBeNull()
+    // 필드가 없는 예전 API 응답
+    expect(positiveRatio(undefined as unknown as null, undefined as unknown as null)).toBeNull()
   })
 })
 

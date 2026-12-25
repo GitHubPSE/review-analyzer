@@ -44,6 +44,14 @@ export interface GameSummary {
   reviewScore: number | null
   reviewScoreLabel: string | null
   totalReviews: number | null
+  /** 출시일 yyyy-MM-dd(상세와 같음). 목록은 연도만 보여 준다 */
+  releaseDate: string | null
+  totalPositive: number | null
+  totalNegative: number | null
+  /** Steam 장르 이름(Steam 장르 번호 순). 없으면 빈 배열 */
+  genres: string[]
+  /** 메타크리틱 점수. 없으면 null */
+  metacriticScore: number | null
   /** 화면에 보여 줄 순위. 무료 포함 목록이면 storeRank 와 같고, 유료만 보는 목록이면 1부터 다시 매긴다 */
   rank: number | null
   /** Steam 상점(한국) "최고 인기" 순위를 게임만 센 번호(1부터 빈칸 없음). 제외 앱·비게임 등은 번호를 차지하지 않는다 */

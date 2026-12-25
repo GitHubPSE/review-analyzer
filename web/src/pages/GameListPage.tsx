@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import { useSearchParams } from 'react-router'
 import { gamesQuery } from '@/api/queries'
 import { ErrorMessage } from '@/components/layout/StatusMessages'
-import { GameCard, GameCardSkeleton } from '@/features/games/GameCard'
+import { RankingHeader, RankingRow, RankingRowSkeleton } from '@/features/games/RankingRow'
 import { formatRankedAt, latestInstant } from '@/lib/format'
 
 /** 무료 포함이 기본이라(Steam 상점 화면과 같게) URL에는 껐을 때만 ?free=0을 남긴다 */
@@ -48,7 +48,7 @@ export function GameListPage() {
         <label className="flex cursor-pointer items-center gap-2 text-sm select-none">
           <input
             type="checkbox"
-            className="size-4 accent-foreground"
+            className="size-4 accent-primary"
             checked={includeFree}
             onChange={(e) => toggleFree(e.target.checked)}
           />
@@ -62,19 +62,25 @@ export function GameListPage() {
         <p className="py-16 text-center text-sm text-muted-foreground">아직 등록된 게임이 없습니다.</p>
       )}
 
-      <ul className="grid auto-rows-fr gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-        {query.isPending &&
-          Array.from({ length: 8 }, (_, i) => (
-            <li key={i}>
-              <GameCardSkeleton />
-            </li>
-          ))}
-        {query.data?.map((game) => (
-          <li key={game.id}>
-            <GameCard game={game} />
-          </li>
-        ))}
-      </ul>
+      {/* 다시 받기가 실패해도 이미 받은 목록은 오류 안내 아래에 그대로 둔다 */}
+      {(query.isPending || (query.data?.length ?? 0) > 0) && (
+        <div className="overflow-hidden rounded-lg border bg-card">
+          <RankingHeader />
+          <ul className="divide-y lg:border-t">
+            {query.isPending &&
+              Array.from({ length: 8 }, (_, i) => (
+                <li key={i}>
+                  <RankingRowSkeleton />
+                </li>
+              ))}
+            {query.data?.map((game) => (
+              <li key={game.id}>
+                <RankingRow game={game} />
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
     </>
   )
 }

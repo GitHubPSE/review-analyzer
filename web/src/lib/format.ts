@@ -74,7 +74,8 @@ export function formatPlaytime(hours: number | null): string | null {
 
 /** 긍정 비율(%), 소수점 없이. 리뷰가 없으면 null */
 export function positiveRatio(positive: number | null, negative: number | null): number | null {
-  if (positive === null || negative === null || positive + negative === 0) return null
+  // == null: 필드가 없는 예전 API 응답(undefined)이어도 NaN 대신 "비율 없음"으로 본다
+  if (positive == null || negative == null || positive + negative === 0) return null
   return Math.round((positive / (positive + negative)) * 100)
 }
 

@@ -8,6 +8,7 @@ import io.github.githubpse.reviewanalyzer.catalog.entity.GamePriceHistory;
 import io.github.githubpse.reviewanalyzer.catalog.exception.GameNotFoundException;
 import io.github.githubpse.reviewanalyzer.catalog.repository.GamePriceHistoryRepository;
 import io.github.githubpse.reviewanalyzer.catalog.repository.GameRepository;
+import io.github.githubpse.reviewanalyzer.catalog.repository.GameTagRepository;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.time.ZoneId;
@@ -31,20 +32,22 @@ public class GameQueryService {
 
 	private final GameRepository gameRepository;
 	private final GamePriceHistoryRepository priceHistoryRepository;
+	private final GameTagRepository gameTagRepository;
 	private final Clock clock;
 	/** 무료 포함 목록의 범위: 상점 순위 이 위 안(무료 게임을 수집하는 범위와 같다) */
 	private final int freeMaxRank;
 
 	public GameQueryService(GameRepository gameRepository, GamePriceHistoryRepository priceHistoryRepository,
-			Clock clock, @Value("${steam.collect.free-max-rank}") int freeMaxRank) {
+			GameTagRepository gameTagRepository, Clock clock, @Value("${steam.collect.free-max-rank}") int freeMaxRank) {
 		this.gameRepository = gameRepository;
 		this.priceHistoryRepository = priceHistoryRepository;
+		this.gameTagRepository = gameTagRepository;
 		this.clock = clock;
 		this.freeMaxRank = freeMaxRank;
 	}
 
 	/**
-	 * 목록. 상점 순위순.
+	 * 목록. 상점 순위순. 장르는 목록에 든 게임 전체를 한 번에 읽는다(게임 수와 상관없이 쿼리 수가 같다).
 	 *
 	 * @param includeFree true 면 게임 번호 free-max-rank 위 안의 유료·무료 게임(화면 순위 = 저장된 순위, 1부터 빈칸 없음),
 	 *                    false 면 순위에 든 유료 게임(화면 순위 = 1부터 다시 매김)
@@ -54,11 +57,13 @@ public class GameQueryService {
 				.collect(Collectors.toMap(p -> p.getGame().getId(), Function.identity()));
 
 		List<Game> ranked = includeFree ? gameRepository.findRankedWithin(freeMaxRank) : gameRepository.findRankedPaid();
+		Map<Long, List<String>> genres = gameTagRepository.findGenreNames(ranked.stream().map(Game::getId).toList());
 		return IntStream.range(0, ranked.size())
 				.mapToObj(i -> {
 					Game game = ranked.get(i);
 					int rank = includeFree ? game.getStoreRank() : i + 1;
-					return GameSummaryResponse.of(game, rank, priceOf(game, latestPrices.get(game.getId())));
+					return GameSummaryResponse.of(game, rank, priceOf(game, latestPrices.get(game.getId())),
+							genres.getOrDefault(game.getId(), List.of()));
 				})
 				.toList();
 	}

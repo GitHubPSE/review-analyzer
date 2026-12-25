@@ -51,6 +51,13 @@ class LocalSampleDataTest {
 		assertThat(count("SELECT COUNT(*) FROM game WHERE name IS NULL AND last_synced_at IS NULL")).isEqualTo(1);
 		// 샘플 리뷰는 모두 박스 안이라 박스 기준 화면·집계에서도 보인다
 		assertThat(count("SELECT COUNT(*) FROM review WHERE NOT in_box")).isZero();
+		// 장르가 3개인 게임(목록은 2개만 보인다)과 장르가 없는 게임(수집 중)
+		assertThat(count("SELECT COUNT(*) FROM game_genre gg JOIN game g ON g.id = gg.game_id WHERE g.steam_app_id = 413150"))
+				.isEqualTo(3);
+		assertThat(count("SELECT COUNT(*) FROM game_genre gg JOIN game g ON g.id = gg.game_id WHERE g.name IS NULL")).isZero();
+		// 메타크리틱 세 구간(75 이상·50~74·49 이하)과 점수 없음
+		assertThat(jdbc.queryForList("SELECT metacritic_score FROM game WHERE name IS NOT NULL ORDER BY store_rank", Integer.class))
+				.containsExactly(94, 68, null, 45);
 		// 할인 중인 최근 가격
 		assertThat(count("SELECT COUNT(*) FROM game_price_history WHERE discount_percent > 0 AND collected_date = CURRENT_DATE"))
 				.isPositive();

@@ -111,4 +111,19 @@ class GameTagRepositoryTest {
 	private String genreCtid(int genreId) {
 		return jdbcClient.sql("SELECT ctid::text FROM genre WHERE id = ?").param(genreId).query(String.class).single();
 	}
+
+	@Test
+	void 여러_게임의_장르를_한_번에_Steam_장르_번호_순으로_읽는다() {
+		long other = gameRepository.saveAndFlush(Game.register(998_002L)).getId();
+		long none = gameRepository.saveAndFlush(Game.register(998_003L)).getId();
+		gameTagRepository.replaceGenres(gameId, tags(3, "RPG", 1, "액션"));
+		gameTagRepository.replaceGenres(other, tags(2, "전략"));
+
+		Map<Long, List<String>> names = gameTagRepository.findGenreNames(List.of(gameId, other, none));
+
+		assertThat(names.get(gameId)).containsExactly("액션", "RPG");
+		assertThat(names.get(other)).containsExactly("전략");
+		assertThat(names).doesNotContainKey(none);
+		assertThat(gameTagRepository.findGenreNames(List.of())).isEmpty();
+	}
 }
