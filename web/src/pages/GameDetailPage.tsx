@@ -1,4 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
+import type { ReactNode } from 'react'
 import { ArrowLeft } from 'lucide-react'
 import { Link, useParams } from 'react-router'
 import { ApiError } from '@/api/client'
@@ -6,10 +7,9 @@ import { gameQuery } from '@/api/queries'
 import { ErrorMessage } from '@/components/layout/StatusMessages'
 import { Skeleton } from '@/components/ui/skeleton'
 import { AspectAnalysisSection } from '@/features/game-detail/AspectAnalysisSection'
-import { GameInfo } from '@/features/game-detail/GameInfo'
-import { PriceCard } from '@/features/game-detail/PriceCard'
-import { SteamRatingCard } from '@/features/game-detail/SteamRatingCard'
+import { GameInfo, GameInfoSkeleton } from '@/features/game-detail/GameInfo'
 import { UnrankedGame } from '@/features/game-detail/UnrankedGame'
+import { useStickyTop } from '@/features/game-detail/useStickyTop'
 import { ReviewSection } from '@/features/reviews/ReviewSection'
 import { decodeHtmlEntities } from '@/lib/text'
 import { NotFoundContent } from './NotFoundPage'
@@ -57,30 +57,39 @@ function GameDetail({ gameId }: { gameId: number }) {
     <>
       {title}
       <GameInfo game={game} />
-      <div className="grid gap-4 md:grid-cols-2">
-        <SteamRatingCard game={game} />
-        <PriceCard game={game} />
+      <div className={BODY_GRID}>
+        <StickyColumn>
+          <AspectAnalysisSection gameId={game.id} />
+        </StickyColumn>
+        <ReviewSection key={game.id} gameId={game.id} steamAppId={game.steamAppId} />
       </div>
-      <AspectAnalysisSection gameId={game.id} />
-      <ReviewSection key={game.id} gameId={game.id} steamAppId={game.steamAppId} />
     </>
+  )
+}
+
+/** 본문: lg 이상은 왼쪽 항목별 분석(430px) · 오른쪽 유저 리뷰, lg 미만은 분석 → 리뷰 순으로 쌓는다 */
+const BODY_GRID = 'grid gap-6 lg:grid-cols-[430px_minmax(0,1fr)] lg:items-start'
+
+/**
+ * 무한 스크롤로 길어지는 리뷰 옆에서 분석이 따라오게 한다(lg 이상).
+ * 화면보다 길면 아래 끝이 보이는 자리에 고정해 잘리지 않게 한다(useStickyTop)
+ */
+function StickyColumn({ children }: { children: ReactNode }) {
+  const sticky = useStickyTop<HTMLDivElement>(16)
+  return (
+    <div ref={sticky.ref} className="lg:sticky" style={{ top: sticky.top }}>
+      {children}
+    </div>
   )
 }
 
 function GameDetailSkeleton() {
   return (
     <div className="space-y-6" aria-busy="true" aria-label="불러오는 중">
-      <div className="grid gap-6 md:grid-cols-[minmax(0,460px)_1fr]">
-        <Skeleton className="aspect-[460/215] rounded-xl" />
-        <div className="space-y-3">
-          <Skeleton className="h-8 w-2/3" />
-          <Skeleton className="h-4 w-full" />
-          <Skeleton className="h-4 w-5/6" />
-        </div>
-      </div>
-      <div className="grid gap-4 md:grid-cols-2">
-        <Skeleton className="h-36 rounded-xl" />
-        <Skeleton className="h-36 rounded-xl" />
+      <GameInfoSkeleton />
+      <div className={BODY_GRID}>
+        <Skeleton className="h-96 rounded-xl" />
+        <Skeleton className="h-96 rounded-xl" />
       </div>
     </div>
   )

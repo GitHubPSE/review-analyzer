@@ -131,9 +131,6 @@ export interface ReviewPage {
 /** 평가형 분석 항목 키. analysis.dto.Aspect 의 RATING */
 export type RatingAspectKey = 'gameplay' | 'story' | 'graphics' | 'sound' | 'performance' | 'value' | 'service'
 
-/** 성향형 분석 항목 키(난이도·분량). analysis.dto.Aspect 의 DIFFICULTY, LENGTH */
-export type ScaleAspectKey = 'difficulty' | 'length'
-
 /** analysis.dto.AspectLabel. Steam 평가 단계 이름을 따르지만 경계는 서비스 기준이다 */
 export type AspectLabel =
   | 'OVERWHELMINGLY_POSITIVE'
@@ -161,24 +158,15 @@ export interface RatingAspectStat {
   label: AspectLabel | null
 }
 
-/** analysis.dto.ScaleAspectStat. 비율은 %(소수 1자리) */
-export interface ScaleAspectStat {
-  mentionCount: number
-  mentionRate: number
-  /** 값별 리뷰 수. 난이도는 easy/normal/hard, 분량은 short/medium/long */
-  counts: Record<string, number>
-  /** 가장 많은 값. 언급 10건 미만이거나 1위가 동점이면 null */
-  topValue: string | null
-  /** 언급 중 topValue 의 비율. topValue 가 null 이면 null */
-  topRate: number | null
-}
-
 /** analysis.dto.AspectSummaryResponse. 현재 프롬프트 버전의 성공한 분석만 집계한다 */
 export interface AspectSummary {
   gameId: number
   analyzedReviewCount: number
   /** ISO 시각(UTC). 분석이 없으면 null */
   lastAnalyzedAt: string | null
-  /** 9개 항목이 항상 모두 있다 */
-  aspects: Record<RatingAspectKey, RatingAspectStat> & Record<ScaleAspectKey, ScaleAspectStat>
+  /**
+   * 항목 키 → 집계. 화면은 평가형만 읽고 모르는 키(지금 오는 난이도·분량 difficulty·length 포함)는 무시한다.
+   * 분석 버전에 따라 항목이 늘거나 빠질 수 있어 평가형 키도 없을 수 있다
+   */
+  aspects: Partial<Record<RatingAspectKey, RatingAspectStat>>
 }
