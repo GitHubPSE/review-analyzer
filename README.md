@@ -5,10 +5,10 @@
 Steam 리뷰를 항목별로 분석해 한국 게이머가 **"이 게임 나한테 맞을까?"**를 빠르게 판단하게 돕는 서비스입니다.
 
 - 매일 Steam 상점(한국)의 최고 인기 순위에서 유료 게임 100개와 100위 안의 무료 게임을 골라 정보·가격·리뷰(영어·한국어)를 수집합니다.
-- 로컬 LLM(Ollama)이 새벽 배치에서 리뷰를 게임플레이, 스토리, 그래픽, 사운드, 최적화, 가격 대비 가치, 운영·서비스(긍정/부정)와 난이도, 분량으로 분류합니다.
+- 로컬 LLM(Ollama)이 새벽 배치에서 리뷰가 재미, 게임성, 스토리, 비주얼, 사운드, 최적화, 가성비, 운영을 긍정적으로 말했는지 부정적으로 말했는지 분류합니다. 8개 항목은 프롬프트 버전 `aspect-v5` 기준이며, 기본값은 `aspect-v4`라서 `ANALYSIS_PROMPT_VERSION=aspect-v5`로 켭니다.
 - 게임 정보와 리뷰의 출처는 Steam입니다. Valve Corporation과 제휴하지 않은 비상업 프로젝트입니다.
 
-![게임 상세 화면의 항목별 리뷰 분석](.github/assets/aspect-analysis.png)
+<img src=".github/assets/aspect-analysis.png" alt="게임 상세 화면의 항목별 리뷰 분석" width="442">
 
 ## 아키텍처
 
@@ -88,10 +88,10 @@ LLM 분석은 기본으로 꺼져 있습니다(`ANALYSIS_ENABLED=false`). 켜려
 
 | 메서드 | 경로 | 설명 |
 |---|---|---|
-| GET | `/api/games` | Steam 최고 인기 순위 목록 (`includeFree=false`면 유료 게임만) |
+| GET | `/api/games` | Steam 최고 인기 순위 목록 (`includeFree=false`면 유료 게임만). 게임마다 항목별 점수(긍정 비율·등급·참고용 구분)와 강점·약점(`aspectSummary`, 분석이 없으면 `null`)을 함께 줌 |
 | GET | `/api/games/{id}` | 게임 상세(장르, 개발사·배급사, 메타크리틱 점수, 싱글·멀티·협동·컨트롤러 지원), 스크린샷(`screenshots`, 최대 5장), 순위(무료 포함·유료), 최근 가격, 90일 가격 추이. 순위 밖 게임은 `ranked=false`와 바뀌지 않는 정보만 |
 | GET | `/api/games/{id}/reviews?sort=&aspect=&value=&cursor=&size=` | 점수에 쓰는 한국어 리뷰. `sort=recent`(최신순, 기본)·`helpful`(도움이 됨 순). `aspect=performance&value=negative`처럼 분석 항목으로 거를 수 있고(`value`는 생략 가능), 리뷰마다 언급한 항목(`aspects`)을 함께 줌. 다음 페이지는 `nextCursor` |
-| GET | `/api/games/{id}/aspects` | 항목별 리뷰 분석 집계 (언급 수·긍정 비율·등급·참고용 구분, 강점·약점 최대 2개씩, 한국어·영어 분석 건수, 난이도·분량은 가장 많은 값) |
+| GET | `/api/games/{id}/aspects` | 항목별 리뷰 분석 집계 (언급 수·긍정 비율·등급·참고용 구분, 강점·약점 최대 2개씩, 한국어·영어 분석 건수) |
 
 성공은 `{"success": true, "data": ...}`, 실패는 `{"code": ..., "message": ...}`입니다.
 
