@@ -25,6 +25,20 @@ import tools.jackson.databind.json.JsonMapper;
 class AppDetailsParserTest {
 
 	private static final String IMAGE = "https://shared.akamai.steamstatic.com/apps/10/ss_";
+	private static final String[] NOT_STEAM_IMAGE_URLS = {
+			"http://shared.akamai.steamstatic.com/a.jpg",
+			"//shared.akamai.steamstatic.com/a.jpg",
+			"javascript:alert(1)",
+			"https://steamstatic.com/a.jpg",
+			"https://evilsteamstatic.com/a.jpg",
+			"https://x.steamstatic.com.evil.com/a.jpg",
+			"https://steamstatic.com.evil.com/a.jpg",
+			"https://x.steamstatic.com@evil.com/",
+			"https://user@x.steamstatic.com/a.jpg",
+			"https://evil.com/x.steamstatic.com",
+			"https://evil.com/?a=.steamstatic.com",
+			"https://x.steamstatic.com/a b.jpg",
+			"https://"};
 
 	private final AppDetailsParser parser = new AppDetailsParser(JsonMapper.builder().build());
 
@@ -199,6 +213,41 @@ class AppDetailsParserTest {
 	}
 
 	@Test
+	void Steam_이미지_서버의_대표_이미지_주소는_그대로_둔다(CapturedOutput output) {
+		String url = "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/10/header_koreana.jpg?t=1700000000";
+
+		assertThat(parseHeaderImage("\"" + url + "\"").headerImageUrl()).isEqualTo(url);
+		assertThat(output).doesNotContain("대표 이미지");
+	}
+
+	@Test
+	void Steam_이미지_주소가_아닌_대표_이미지는_비우고_나머지_정보는_읽는다(CapturedOutput output) {
+		for (String bad : NOT_STEAM_IMAGE_URLS) {
+			AppDetails details = parseHeaderImage("\"" + bad + "\"");
+			assertThat(details.headerImageUrl()).as(bad).isNull();
+			assertThat(details.name()).isEqualTo("X");
+		}
+		for (String bad : new String[] {"\"\"", "1", "{}"}) {
+			assertThat(parseHeaderImage(bad).headerImageUrl()).as(bad).isNull();
+		}
+		assertThat(output).contains("[collect] 대표 이미지 없이 저장 appId=10 사유=Steam 이미지 주소 아님");
+		assertThat(output).doesNotContain("evil");
+	}
+
+	@Test
+	void 대표_이미지가_없거나_null이면_경고_없이_비운다(CapturedOutput output) {
+		assertThat(parser.parse(10, """
+				{"10": {"success": true, "data": {"name": "X"}}}
+				""").headerImageUrl()).isNull();
+		assertThat(parseHeaderImage("null").headerImageUrl()).isNull();
+		assertThat(output).doesNotContain("대표 이미지");
+	}
+
+	private AppDetails parseHeaderImage(String json) {
+		return parser.parse(10, "{\"10\": {\"success\": true, \"data\": {\"name\": \"X\", \"header_image\": " + json + "}}}");
+	}
+
+	@Test
 	void 스크린샷은_작은_그림과_큰_그림_주소를_응답_순서대로_읽는다() {
 		String base = "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/1245620/ss_";
 
@@ -261,20 +310,7 @@ class AppDetailsParserTest {
 	@Test
 	void Steam_이미지_서버의_https_주소가_아닌_스크린샷은_건너뛴다() {
 		String good = IMAGE + "x.jpg";
-		for (String bad : new String[] {
-				"http://shared.akamai.steamstatic.com/a.jpg",
-				"//shared.akamai.steamstatic.com/a.jpg",
-				"javascript:alert(1)",
-				"https://steamstatic.com/a.jpg",
-				"https://evilsteamstatic.com/a.jpg",
-				"https://x.steamstatic.com.evil.com/a.jpg",
-				"https://steamstatic.com.evil.com/a.jpg",
-				"https://x.steamstatic.com@evil.com/",
-				"https://user@x.steamstatic.com/a.jpg",
-				"https://evil.com/x.steamstatic.com",
-				"https://evil.com/?a=.steamstatic.com",
-				"https://x.steamstatic.com/a b.jpg",
-				"https://"}) {
+		for (String bad : NOT_STEAM_IMAGE_URLS) {
 			// 두 주소 중 하나만 이상해도 그 장을 뺀다
 			assertThat(parseScreenshots("[" + shot(bad, good) + "," + shot(good, bad) + "]")).as(bad).isEmpty();
 		}
