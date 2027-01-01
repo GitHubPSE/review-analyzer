@@ -36,7 +36,7 @@ import tools.jackson.databind.json.JsonMapper;
  * price_overview 는 있으면 내부 필드가 모두 있어야 한다.
  * 개발사·배급사·메타크리틱·장르·카테고리는 없거나 null 이면 비워 두고, 있는데 모양이 다르면 형식 이상으로 본다.
  * 모양이 다른 값을 "없음"으로 받으면 저장할 때 예전 값과 장르 연결을 지워 버리므로, 그 게임만 그날 건너뛰게 한다.
- * 스크린샷은 반대로 모양이 달라도 예외를 던지지 않는다. 꾸미는 그림일 뿐이라 이상한 장만 빼고 나머지 정보·가격·리뷰는 그대로 수집한다.
+ * 대표 이미지와 스크린샷은 반대로 모양이 달라도 예외를 던지지 않는다. 꾸미는 그림일 뿐이라 이상한 것만 빼고 나머지 정보·가격·리뷰는 그대로 수집한다.
  */
 @Slf4j
 @Component
@@ -71,7 +71,7 @@ public class AppDetailsParser {
 				optionalString(data, "type"),
 				requiredString(data, "name"),
 				optionalString(data, "short_description"),
-				optionalString(data, "header_image"),
+				parseHeaderImageUrl(appId, data),
 				korean.text(),
 				korean.voice(),
 				releaseDateText,
@@ -86,6 +86,19 @@ public class AppDetailsParser {
 				parseTags(data, "genres"),
 				parseTags(data, "categories"),
 				parseScreenshots(appId, data));
+	}
+
+	/** header_image. 없거나 null 이면 null, Steam 이미지 주소가 아니면 경고를 남기고 null */
+	private String parseHeaderImageUrl(long appId, JsonNode data) {
+		JsonNode image = data.path("header_image");
+		if (image.isMissingNode() || image.isNull()) {
+			return null;
+		}
+		if (!isSteamImageUrl(image)) {
+			log.warn("[collect] 대표 이미지 없이 저장 appId={} 사유=Steam 이미지 주소 아님", appId);
+			return null;
+		}
+		return image.stringValue();
 	}
 
 	/**
