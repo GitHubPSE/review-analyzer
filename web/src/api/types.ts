@@ -30,6 +30,22 @@ export interface Price {
   collectedDate: string
 }
 
+/** catalog.dto.GameAspectSummary.AspectScore. 값과 기준은 상세의 RatingAspectStat 과 같다 */
+export interface GameAspectScore {
+  positiveRate: number
+  /** 긍정 + 부정이 30건 미만이면 null */
+  label: AspectLabel | null
+  confidence: AspectConfidence
+}
+
+/** catalog.dto.GameAspectSummary. 목록에 보여 줄 항목별 평가(AI 리뷰 분석) */
+export interface GameAspectSummary {
+  /** 강점·약점 항목 키, 최대 2개씩(앞이 더 뚜렷한 항목). 없으면 빈 배열 */
+  strengths: RatingAspectKey[]
+  weaknesses: RatingAspectKey[]
+  aspects: Partial<Record<RatingAspectKey, GameAspectScore>>
+}
+
 /** catalog.dto.GameSummaryResponse */
 export interface GameSummary {
   id: number
@@ -60,6 +76,8 @@ export interface GameSummary {
   storeRankedAt: string | null
   /** 무료 게임이거나 가격 이력이 없으면 null */
   price: Price | null
+  /** 평가할 분석이 하나도 없으면 null. 웹이 API보다 먼저 배포된 동안 없을 수 있다 */
+  aspectSummary?: GameAspectSummary | null
 }
 
 /** catalog.dto.GameFeature. Steam 카테고리 중 화면에 보여 줄 플레이 방식 */
