@@ -5,6 +5,7 @@ import { Card } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import { positiveRatio } from '@/lib/format'
 import { cn } from '@/lib/utils'
+import { AspectHighlightLine } from './AspectHighlightLine'
 import { GameImage } from './GameImage'
 import { gameName, isTopRank, storeRankTitle } from './gameText'
 import { listGenres } from './genres'
@@ -16,7 +17,7 @@ import { ReviewScoreBadge } from './ReviewScoreBadge'
 /** 카드 본문. 줄을 위에서 아래로 쌓으므로 새 줄은 맨 아래에 더하면 된다 */
 const CARD_BODY = 'flex flex-col gap-2 p-4'
 
-/** 휴대폰·태블릿(lg 미만) 목록의 게임 1개. 큰 이미지 위에 순위, 아래에 이름 · 평가와 가격 · 장르와 한국어 지원 */
+/** 휴대폰·태블릿(lg 미만) 목록의 게임 1개. 큰 이미지 위에 순위, 아래에 이름 · 평가와 가격 · 강점과 약점 · 장르와 한국어 지원 */
 export function RankingCard({ game }: { game: GameSummary }) {
   const genres = listGenres(game.genres).join(' · ')
   const ratio = positiveRatio(game.totalPositive, game.totalNegative)
@@ -66,6 +67,8 @@ export function RankingCard({ game }: { game: GameSummary }) {
               <ListPrice price={game.price} free={game.free} layout="inline" />
             </div>
           </div>
+
+          <AspectHighlightLine summary={game.aspectSummary} />
 
           {/* 좁으면 장르만 말줄임한다 */}
           <div className="flex min-w-0 text-xs text-muted-foreground">

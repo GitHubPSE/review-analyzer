@@ -3,12 +3,19 @@ package io.github.githubpse.reviewanalyzer.catalog.service;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import io.github.githubpse.reviewanalyzer.RepositoryTest;
+import io.github.githubpse.reviewanalyzer.analysis.AnalysisFixtures;
+import io.github.githubpse.reviewanalyzer.analysis.entity.ReviewAnalysis;
+import io.github.githubpse.reviewanalyzer.analysis.prompt.AnalysisVersions;
+import io.github.githubpse.reviewanalyzer.analysis.repository.ReviewAnalysisRepository;
+import io.github.githubpse.reviewanalyzer.analysis.service.GameAspectQueryService;
 import io.github.githubpse.reviewanalyzer.catalog.dto.GameSummaryResponse;
 import io.github.githubpse.reviewanalyzer.catalog.entity.Game;
 import io.github.githubpse.reviewanalyzer.catalog.entity.GamePriceHistory;
 import io.github.githubpse.reviewanalyzer.catalog.repository.GamePriceHistoryRepository;
 import io.github.githubpse.reviewanalyzer.catalog.repository.GameRepository;
 import io.github.githubpse.reviewanalyzer.catalog.repository.GameTagRepository;
+import io.github.githubpse.reviewanalyzer.review.entity.Review;
+import io.github.githubpse.reviewanalyzer.review.repository.ReviewRepository;
 import jakarta.persistence.EntityManager;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Proxy;
@@ -31,14 +38,15 @@ import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.datasource.DelegatingDataSource;
 
 /**
- * 목록 요청의 SQL 수가 게임 수와 상관없이 같은지(장르를 게임마다 읽지 않는지) 검증한다.
+ * 목록 요청의 SQL 수가 게임 수와 상관없이 같은지(장르와 항목별 평가를 게임마다 읽지 않는지) 검증한다.
  * JPA 쿼리와 JdbcClient 쿼리를 함께 세려고 DataSource 가 주는 연결을 감싸 SQL 준비 횟수를 센다.
  */
 @RepositoryTest
-@Import({GameQueryService.class, GameTagRepository.class, GameListQueryCountTest.Config.class})
+@Import({GameQueryService.class, GameTagRepository.class, GameAspectQueryService.class, GameListQueryCountTest.Config.class})
 class GameListQueryCountTest {
 
 	static final AtomicInteger STATEMENTS = new AtomicInteger();
+	static final String VERSION = "aspect-v5";
 	static final Instant NOW = Instant.parse("2026-11-14T23:00:00Z");
 
 	@TestConfiguration
@@ -46,6 +54,11 @@ class GameListQueryCountTest {
 		@Bean
 		Clock clock() {
 			return Clock.fixed(NOW, ZoneOffset.UTC);
+		}
+
+		@Bean
+		AnalysisVersions analysisVersions() {
+			return AnalysisFixtures.versions(AnalysisFixtures.properties(VERSION, null, null));
 		}
 
 		@Bean
@@ -105,6 +118,12 @@ class GameListQueryCountTest {
 	GameTagRepository gameTagRepository;
 
 	@Autowired
+	ReviewRepository reviewRepository;
+
+	@Autowired
+	ReviewAnalysisRepository analysisRepository;
+
+	@Autowired
 	EntityManager em;
 
 	@Test
@@ -126,7 +145,10 @@ class GameListQueryCountTest {
 		em.clear();
 		STATEMENTS.set(0);
 		List<GameSummaryResponse> games = service.getGames(includeFree);
-		assertThat(games).allSatisfy(g -> assertThat(g.genres()).isNotEmpty());
+		assertThat(games).allSatisfy(g -> {
+			assertThat(g.genres()).isNotEmpty();
+			assertThat(g.aspectSummary()).isNotNull();
+		});
 		return STATEMENTS.get();
 	}
 
@@ -139,5 +161,10 @@ class GameListQueryCountTest {
 		gameRepository.save(game);
 		priceHistoryRepository.save(GamePriceHistory.of(game, "KRW", 1000000L, 1000000L, 0, LocalDate.of(2026, 11, 15)));
 		gameTagRepository.replaceGenres(game.getId(), Map.of(1, "액션", 3, "RPG"));
+		Review review = reviewRepository.save(Review.of(game, "list-count-" + steamAppId, "koreana", true, "리뷰", 60, 0,
+				NOW, null, NOW));
+		analysisRepository.save(ReviewAnalysis.success(review, "m", VERSION, Map.of("fun", "positive"), NOW));
+		em.flush();
+		em.createNativeQuery("UPDATE review SET in_box = true").executeUpdate();
 	}
 }

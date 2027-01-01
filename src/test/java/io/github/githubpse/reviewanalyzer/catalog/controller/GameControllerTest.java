@@ -4,6 +4,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.verify;
 
+import io.github.githubpse.reviewanalyzer.catalog.dto.GameAspectSummary;
+import io.github.githubpse.reviewanalyzer.catalog.dto.GameAspectSummary.AspectScore;
 import io.github.githubpse.reviewanalyzer.catalog.dto.GameDetailResponse;
 import io.github.githubpse.reviewanalyzer.catalog.dto.GameFeature;
 import io.github.githubpse.reviewanalyzer.catalog.dto.GameStatus;
@@ -39,9 +41,12 @@ class GameControllerTest {
 		given(gameQueryService.getGames(true)).willReturn(List.of(
 				new GameSummaryResponse(1L, 1245620L, GameStatus.READY, "ELDEN RING", "https://img", false,
 						true, false, 8, "매우 긍정적", 1000, LocalDate.of(2022, 2, 25), 900, 100, List.of("액션", "RPG"), 94,
-						62, 62, Instant.parse("2026-11-27T16:00:00Z"), price),
+						62, 62, Instant.parse("2026-11-27T16:00:00Z"), price,
+						new GameAspectSummary(List.of("story"), List.of(), Map.of(
+								"story", new AspectScore(91.5, "VERY_POSITIVE", "NORMAL"),
+								"sound", new AspectScore(100.0, null, "INSUFFICIENT")))),
 				new GameSummaryResponse(2L, 999L, GameStatus.COLLECTING, null, null, null,
-						null, null, null, null, null, null, null, null, List.of(), null, null, null, null, null)));
+						null, null, null, null, null, null, null, null, List.of(), null, null, null, null, null, null)));
 
 		assertThat(mvc.get().uri("/api/games"))
 				.hasStatusOk()
@@ -63,6 +68,13 @@ class GameControllerTest {
 					json.assertThat().extractingPath("$.data[0].storeRankedAt").isEqualTo("2026-11-27T16:00:00Z");
 					json.assertThat().extractingPath("$.data[1].status").isEqualTo("COLLECTING");
 					json.assertThat().extractingPath("$.data[1].name").isNull();
+					json.assertThat().extractingPath("$.data[0].aspectSummary.strengths").isEqualTo(List.of("story"));
+					json.assertThat().extractingPath("$.data[0].aspectSummary.weaknesses").isEqualTo(List.of());
+					json.assertThat().extractingPath("$.data[0].aspectSummary.aspects.story.positiveRate").isEqualTo(91.5);
+					json.assertThat().extractingPath("$.data[0].aspectSummary.aspects.story.label").isEqualTo("VERY_POSITIVE");
+					json.assertThat().extractingPath("$.data[0].aspectSummary.aspects.story.confidence").isEqualTo("NORMAL");
+					json.assertThat().extractingPath("$.data[0].aspectSummary.aspects.sound.label").isNull();
+					json.assertThat().extractingPath("$.data[1].aspectSummary").isNull();
 				});
 	}
 

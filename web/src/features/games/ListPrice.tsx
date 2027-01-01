@@ -20,7 +20,7 @@ export function ListPrice({
 
   const discounted = price.discountPercent > 0
   const final = (
-    <span className="text-sm font-semibold tabular-nums">
+    <span className="text-sm font-semibold whitespace-nowrap tabular-nums">
       {discounted && <span className="sr-only">할인 가격 </span>}
       {formatWon(price.finalPrice)}
     </span>

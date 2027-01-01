@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest'
-import type { AspectLabel, AspectSummary, RatingAspectKey, RatingAspectStat, Review } from '@/api/types'
+import type { AspectLabel, AspectSummary, GameAspectScore, RatingAspectKey, RatingAspectStat, Review } from '@/api/types'
 import {
   analyzedCountsText,
   aspectLabelText,
   aspectLabelTone,
   aspectName,
+  aspectScoreMark,
+  aspectScoreText,
   canSelectAspect,
   formatPercent,
   highlightNames,
@@ -33,21 +35,31 @@ describe('aspectLabelText', () => {
 })
 
 describe('aspectLabelTone', () => {
-  it('등급 7단계를 5단계 색으로 묶고 null은 none', () => {
+  it('등급 7단계가 저마다 다른 색이고 null은 none', () => {
     const tones: [AspectLabel | null, string, string][] = [
-      ['OVERWHELMINGLY_POSITIVE', 'strongPositive', '#1e5a8a'],
-      ['VERY_POSITIVE', 'strongPositive', '#1e5a8a'],
-      ['MOSTLY_POSITIVE', 'positive', '#c9dcee'],
+      ['OVERWHELMINGLY_POSITIVE', 'overwhelminglyPositive', '#123f66'],
+      ['VERY_POSITIVE', 'veryPositive', '#6aa5d8'],
+      ['MOSTLY_POSITIVE', 'mostlyPositive', '#c9dcee'],
       ['MIXED', 'mixed', '#e7e7e7'],
-      ['MOSTLY_NEGATIVE', 'negative', '#f1cccc'],
-      ['VERY_NEGATIVE', 'strongNegative', '#9b3b3b'],
-      ['OVERWHELMINGLY_NEGATIVE', 'strongNegative', '#9b3b3b'],
+      ['MOSTLY_NEGATIVE', 'mostlyNegative', '#f1cccc'],
+      ['VERY_NEGATIVE', 'veryNegative', '#e08a85'],
+      ['OVERWHELMINGLY_NEGATIVE', 'overwhelminglyNegative', '#7a2323'],
     ]
     for (const [label, tone, color] of tones) {
       expect(aspectLabelTone(label)).toBe(tone)
       expect(ASPECT_TONE_CLASS[aspectLabelTone(label)]).toContain(`bg-[${color}]`)
     }
+    expect(new Set(tones.map(([, tone]) => tone)).size).toBe(7)
     expect(aspectLabelTone(null)).toBe('none')
+  })
+
+  it('등급 색은 모두 글자와 바탕의 대비가 4.5:1 이상이다', () => {
+    for (const [tone, className] of Object.entries(ASPECT_TONE_CLASS)) {
+      if (tone === 'none') continue
+      const background = /bg-\[(#\w{6})\]/.exec(className)![1]
+      const text = /text-\[(#\w{6})\]/.exec(className)?.[1] ?? '#ffffff'
+      expect(contrast(background, text), tone).toBeGreaterThanOrEqual(4.5)
+    }
   })
 
   it('모르는 라벨이면 오류 없이 none', () => {
@@ -191,6 +203,47 @@ describe('isReferenceOnly', () => {
   })
 })
 
+const score = (label: AspectLabel | null, positiveRate: number, confidence: GameAspectScore['confidence']) => ({
+  label,
+  positiveRate,
+  confidence,
+})
+
+describe('aspectScoreText', () => {
+  it('항목 이름, 등급, 긍정 비율을 적고 참고용과 리뷰 부족을 글로 알린다', () => {
+    expect(aspectScoreText('재미', score('VERY_POSITIVE', 91, 'NORMAL'))).toBe('재미 매우 긍정적 91%')
+    expect(aspectScoreText('재미', score('MOSTLY_POSITIVE', 75, 'REFERENCE'))).toBe('재미 대체로 긍정적 75%, 참고용')
+    expect(aspectScoreText('사운드', score(null, 100, 'INSUFFICIENT'))).toBe('사운드 리뷰 부족')
+  })
+
+  it('모르는 등급이면 비율만 적는다', () => {
+    expect(aspectScoreText('재미', score('POSITIVE' as AspectLabel, 76.9, 'NORMAL'))).toBe('재미 긍정 76.9%')
+  })
+})
+
+describe('aspectScoreMark', () => {
+  it('긍정 쪽은 ▲, 부정 쪽은 ▼, 복합적은 기호가 없다', () => {
+    const marks: [AspectLabel, string | null][] = [
+      ['OVERWHELMINGLY_POSITIVE', '▲'],
+      ['VERY_POSITIVE', '▲'],
+      ['MOSTLY_POSITIVE', '▲'],
+      ['MIXED', null],
+      ['MOSTLY_NEGATIVE', '▼'],
+      ['VERY_NEGATIVE', '▼'],
+      ['OVERWHELMINGLY_NEGATIVE', '▼'],
+    ]
+    for (const [label, mark] of marks) {
+      expect(aspectScoreMark(score(label, 50, 'NORMAL'))).toBe(mark)
+    }
+  })
+
+  it('참고용, 리뷰 부족, 모르는 등급은 기호가 없다', () => {
+    expect(aspectScoreMark(score('VERY_POSITIVE', 90, 'REFERENCE'))).toBeNull()
+    expect(aspectScoreMark(score(null, 0, 'INSUFFICIENT'))).toBeNull()
+    expect(aspectScoreMark(score('POSITIVE' as AspectLabel, 90, 'NORMAL'))).toBeNull()
+  })
+})
+
 describe('canSelectAspect', () => {
   it('언급이 있으면 리뷰 부족이거나 한국어가 0건이어도 누를 수 있다', () => {
     expect(canSelectAspect(base)).toBe(true)
@@ -246,3 +299,17 @@ describe('reviewAspectMarks', () => {
     expect(reviewAspectMarks(undefined)).toEqual([])
   })
 })
+
+/** WCAG 명암 대비 */
+function contrast(a: string, b: string): number {
+  const [light, dark] = [luminance(a), luminance(b)].sort((x, y) => y - x)
+  return (light + 0.05) / (dark + 0.05)
+}
+
+function luminance(hex: string): number {
+  const [r, g, b] = [1, 3, 5].map((i) => {
+    const channel = parseInt(hex.slice(i, i + 2), 16) / 255
+    return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4
+  })
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b
+}

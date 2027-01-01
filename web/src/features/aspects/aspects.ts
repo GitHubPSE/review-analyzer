@@ -1,4 +1,4 @@
-import type { AspectLabel, AspectSummary, RatingAspectKey, RatingAspectStat, Review } from '@/api/types'
+import type { AspectLabel, AspectSummary, GameAspectScore, RatingAspectKey, RatingAspectStat, Review } from '@/api/types'
 import { formatCount } from '@/lib/format'
 
 interface RatingAspect {
@@ -28,18 +28,26 @@ export function aspectName(key: RatingAspectKey): string {
   return RATING_ASPECTS.find((aspect) => aspect.key === key)?.label ?? key
 }
 
-/** 등급 배지 색 단계. 색 값은 aspectTone.ts 에 있다 */
-export type AspectTone = 'strongPositive' | 'positive' | 'mixed' | 'negative' | 'strongNegative' | 'none'
+/** 등급 배지 색 단계(등급마다 하나). 색 값은 aspectTone.ts 에 있다 */
+export type AspectTone =
+  | 'overwhelminglyPositive'
+  | 'veryPositive'
+  | 'mostlyPositive'
+  | 'mixed'
+  | 'mostlyNegative'
+  | 'veryNegative'
+  | 'overwhelminglyNegative'
+  | 'none'
 
 /** 라벨 코드 → Steam 스토어와 같은 한국어 문구, 배지 색 */
 const LABELS: Record<AspectLabel, { text: string; tone: AspectTone }> = {
-  OVERWHELMINGLY_POSITIVE: { text: '압도적으로 긍정적', tone: 'strongPositive' },
-  VERY_POSITIVE: { text: '매우 긍정적', tone: 'strongPositive' },
-  MOSTLY_POSITIVE: { text: '대체로 긍정적', tone: 'positive' },
+  OVERWHELMINGLY_POSITIVE: { text: '압도적으로 긍정적', tone: 'overwhelminglyPositive' },
+  VERY_POSITIVE: { text: '매우 긍정적', tone: 'veryPositive' },
+  MOSTLY_POSITIVE: { text: '대체로 긍정적', tone: 'mostlyPositive' },
   MIXED: { text: '복합적', tone: 'mixed' },
-  MOSTLY_NEGATIVE: { text: '대체로 부정적', tone: 'negative' },
-  VERY_NEGATIVE: { text: '매우 부정적', tone: 'strongNegative' },
-  OVERWHELMINGLY_NEGATIVE: { text: '압도적으로 부정적', tone: 'strongNegative' },
+  MOSTLY_NEGATIVE: { text: '대체로 부정적', tone: 'mostlyNegative' },
+  VERY_NEGATIVE: { text: '매우 부정적', tone: 'veryNegative' },
+  OVERWHELMINGLY_NEGATIVE: { text: '압도적으로 부정적', tone: 'overwhelminglyNegative' },
 }
 
 /** API 가 이 화면이 모르는 라벨을 보낼 수 있다(웹과 API 의 배포 시점이 다름). 그때는 undefined */
@@ -63,11 +71,11 @@ export function formatPercent(rate: number): string {
 
 /**
  * 화면에 그릴 항목과 집계. RATING_ASPECTS 순서를 지키고, "리뷰 부족"(label null) 항목도 제자리에 둔다.
- * 응답에 없는 항목은 건너뛰고, RATING_ASPECTS 에 없는 키는 무시한다. 항목이 늘거나 빠져도 화면 코드는 그대로다.
+ * 상세의 집계와 목록의 점수가 함께 쓴다. 응답에 없는 항목은 건너뛰고, RATING_ASPECTS 에 없는 키는 무시한다. 항목이 늘거나 빠져도 화면 코드는 그대로다.
  */
-export function presentRatingAspects(
-  aspects: Partial<Record<RatingAspectKey, RatingAspectStat>> | null | undefined,
-): (RatingAspect & { stat: RatingAspectStat })[] {
+export function presentRatingAspects<T>(
+  aspects: Partial<Record<RatingAspectKey, T>> | null | undefined,
+): (RatingAspect & { stat: T })[] {
   return RATING_ASPECTS.flatMap((aspect) => {
     const stat = aspects?.[aspect.key]
     return stat ? [{ ...aspect, stat }] : []
@@ -75,8 +83,24 @@ export function presentRatingAspects(
 }
 
 /** 등급 옆에 "참고용"을 붙일지. 개수 기준은 API 가 판단하고 화면은 그 값만 본다. 예전 응답이면 붙이지 않는다 */
-export function isReferenceOnly(stat: RatingAspectStat): boolean {
+export function isReferenceOnly(stat: RatingAspectStat | GameAspectScore): boolean {
   return stat.confidence === 'REFERENCE'
+}
+
+/** 목록 칸의 툴팁·화면 읽기 글. 예: "재미 매우 긍정적 91%", "재미 대체로 긍정적 75%, 참고용", "사운드 리뷰 부족" */
+export function aspectScoreText(name: string, score: GameAspectScore): string {
+  if (score.label === null) return `${name} 리뷰 부족`
+  // 모르는 등급이면 등급 이름 대신 비율만 알린다
+  const label = aspectLabelText(score.label) ?? '긍정'
+  return `${name} ${label} ${formatPercent(score.positiveRate)}${isReferenceOnly(score) ? ', 참고용' : ''}`
+}
+
+/** 목록 칸의 기호. 긍정 쪽 ▲, 부정 쪽 ▼. 복합적·참고용·리뷰 부족·모르는 등급은 기호가 없다 */
+export function aspectScoreMark(score: GameAspectScore): '▲' | '▼' | null {
+  if (isReferenceOnly(score)) return null
+  const tone = aspectLabelTone(score.label)
+  if (tone.endsWith('Positive')) return '▲'
+  return tone.endsWith('Negative') ? '▼' : null
 }
 
 /**

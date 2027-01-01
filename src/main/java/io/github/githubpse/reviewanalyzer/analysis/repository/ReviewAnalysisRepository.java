@@ -2,6 +2,7 @@ package io.github.githubpse.reviewanalyzer.analysis.repository;
 
 import io.github.githubpse.reviewanalyzer.analysis.dto.AnalyzedReviewStats;
 import io.github.githubpse.reviewanalyzer.analysis.dto.AspectValueCount;
+import io.github.githubpse.reviewanalyzer.analysis.dto.GameAspectValueCount;
 import io.github.githubpse.reviewanalyzer.analysis.dto.PendingReview;
 import io.github.githubpse.reviewanalyzer.analysis.dto.ReviewAspectValue;
 import io.github.githubpse.reviewanalyzer.analysis.entity.AnalysisStatus;
@@ -83,6 +84,25 @@ public interface ReviewAnalysisRepository extends JpaRepository<ReviewAnalysis, 
 			""", nativeQuery = true)
 	List<AspectValueCount> countAspectValues(@Param("gameId") Long gameId,
 			@Param("promptVersion") String promptVersion, @Param("korean") String korean);
+
+	/**
+	 * 이 트랜잭션에서만 쿼리 병렬 실행을 끈다. 여러 게임을 세는 집계는 병렬로 돌면 공유 메모리를 쓰는데,
+	 * DB 컨테이너의 공유 메모리는 기본 64MB라 목록 요청이 겹치면 쿼리가 실패한다.
+	 */
+	@Query(value = "SELECT set_config('max_parallel_workers_per_gather', '0', true)", nativeQuery = true)
+	String disableParallelQuery();
+
+	/** countAspectValues 와 같은 조건으로 여러 게임을 한 번에 센다(한국어 수는 세지 않음). 빈 컬렉션은 넘기지 않는다 */
+	@Query(value = """
+			SELECT r.game_id AS gameId, s.aspect AS aspect, s.value AS value, COUNT(*) AS count
+			FROM review_aspect s
+			JOIN review_analysis a ON a.id = s.analysis_id
+			JOIN review r ON r.id = a.review_id
+			WHERE r.game_id IN (:gameIds) AND r.in_box AND a.prompt_version = :promptVersion AND a.status = 'SUCCESS'
+			GROUP BY r.game_id, s.aspect, s.value
+			""", nativeQuery = true)
+	List<GameAspectValueCount> countAspectValuesByGame(@Param("gameIds") Collection<Long> gameIds,
+			@Param("promptVersion") String promptVersion);
 
 	/** 주어진 리뷰들이 이 버전의 성공한 분석에서 말한 항목과 값. 리뷰 목록 한 페이지를 한 번에 읽는다. 빈 컬렉션은 넘기지 않는다 */
 	@Query(value = """
