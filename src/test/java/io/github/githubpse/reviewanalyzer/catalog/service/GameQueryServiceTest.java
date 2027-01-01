@@ -31,6 +31,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 @RepositoryTest
 @Import({GameQueryService.class, GameTagRepository.class, GameQueryServiceTest.FixedClock.class})
@@ -46,6 +47,10 @@ class GameQueryServiceTest {
 			return Clock.fixed(NOW, ZoneOffset.UTC);
 		}
 	}
+
+	/** 항목 분석은 다른 패키지가 구현한다. 기본은 분석 없음(빈 결과) */
+	@MockitoBean
+	GameAspectReader gameAspectReader;
 
 	@Autowired
 	GameQueryService service;

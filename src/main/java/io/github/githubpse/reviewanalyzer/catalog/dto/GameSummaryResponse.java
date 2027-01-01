@@ -13,6 +13,7 @@ import java.util.List;
  * storeRankedAt 은 이 순위를 반영한 시각(수집 시각). 화면은 "기준 날짜"로 보여 준다.
  * releaseDate·totalPositive·totalNegative 는 상세 응답과 같은 이름·형태다(화면은 출시 연도와 추천 비율에 쓴다).
  * genres 는 Steam 장르 이름을 Steam 장르 번호 순으로 담고, 없으면 빈 배열이다. metacriticScore 는 없으면 null.
+ * aspectSummary 는 항목별 평가(AI 리뷰 분석)이고, 평가할 분석이 하나도 없으면 null.
  */
 public record GameSummaryResponse(
 		Long id,
@@ -34,9 +35,11 @@ public record GameSummaryResponse(
 		Integer rank,
 		Integer storeRank,
 		Instant storeRankedAt,
-		PriceResponse price) {
+		PriceResponse price,
+		GameAspectSummary aspectSummary) {
 
-	public static GameSummaryResponse of(Game game, Integer rank, PriceResponse latestPrice, List<String> genres) {
+	public static GameSummaryResponse of(Game game, Integer rank, PriceResponse latestPrice, List<String> genres,
+			GameAspectSummary aspectSummary) {
 		return new GameSummaryResponse(
 				game.getId(),
 				game.getSteamAppId(),
@@ -57,6 +60,7 @@ public record GameSummaryResponse(
 				rank,
 				game.getStoreRank(),
 				game.getStoreRankedAt(),
-				latestPrice);
+				latestPrice,
+				aspectSummary);
 	}
 }
